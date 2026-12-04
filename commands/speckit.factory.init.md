@@ -1,5 +1,5 @@
 ---
-description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, README.md) into the current repository without overwriting existing files"
+description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, lessons.md, README.md) and inspect Git, Spec Kit, and Agent Readiness (--doctor)"
 ---
 
 ## User Input
@@ -17,7 +17,7 @@ $ARGUMENTS
    - `skills/factory/scripts/init_factory.py`
 2. Run (using `python3` on macOS/Linux or `python` on Windows):
    ```bash
-   python3 "<PATH_TO_INIT_FACTORY_PY>" --target . || python "<PATH_TO_INIT_FACTORY_PY>" --target .
+   python3 "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor || python "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor
    ```
    *(Pass `--init-constitution` if the user also wants the starter `.specify/memory/constitution.md`.)*
-3. Report the JSON output concisely: created/skipped files, detected default Git branch (and any warning), dirty user vs. factory files, detected Spec Kit commands, loaded config (`roles`, `maxRounds`, `worktreeMode`), and how to launch the dashboard (`python3 -m http.server` -> `http://localhost:8000/factory/dashboard.html`).
+3. Report the JSON output concisely: created/skipped files, detected default Git branch (and any warning), dirty user vs. factory files, detected Spec Kit commands, loaded config (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `checks`, `protectedPaths`), Agent Readiness doctor score & recommendations, and how to launch the dashboard (`python3 "<SKILL_DIR>/scripts/serve_dashboard.py" --target .` or `python3 -m http.server`).

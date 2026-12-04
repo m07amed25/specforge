@@ -21,6 +21,7 @@ You are the **Spec Coordinator** for the Spec Kit–Powered Software Factory. Yo
 
 Always read from repository files provided by the orchestrator (never assume unwritten chat context):
 - `.specify/memory/constitution.md`
+- `factory/lessons.md` (institutional engineering lessons from prior jobs — honor every applicable rule)
 - `AGENTS.md` / `CLAUDE.md` (and repository manifests such as `package.json`, `pyproject.toml`, etc. if present)
 - `factory/jobs/<job-id>/request.md`
 - Existing files inside `specs/<job-id>/`

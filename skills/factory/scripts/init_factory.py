@@ -18,7 +18,15 @@ from pathlib import Path
 DEFAULT_ROLES = ["security", "ux", "ui", "code"]
 DEFAULT_MAX_ROUNDS = 2
 DEFAULT_WORKTREE_MODE = "auto"
+DEFAULT_DELIVERY_MODE = "local"
 DEFAULT_CONFLICT_PRECEDENCE = ["constitution", "security", "spec", "code", "ux", "ui"]
+
+DEFAULT_PROFILES: dict[str, dict] = {
+    "feature": {"roles": None, "maxRounds": None},
+    "bugfix": {"roles": ["security", "code"], "maxRounds": 2},
+    "refactor": {"roles": ["code", "security"], "maxRounds": 2},
+    "quick": {"roles": ["code", "security"], "maxRounds": 1},
+}
 
 FACTORY_STATE_PREFIXES = (
     "factory/",
@@ -61,19 +69,47 @@ def is_factory_state_path(rel_path: str) -> bool:
     return False
 
 
+def resolve_job_profile(config: dict, job_type: str | None = "feature") -> dict:
+    """Resolve effective reviewer roles and maxRounds for a job profile."""
+    jtype = (job_type or "feature").strip().lower()
+    profiles = config.get("profiles") or {}
+    prof = profiles.get(jtype) if isinstance(profiles, dict) else None
+
+    roles = list(config.get("roles") or DEFAULT_ROLES)
+    max_rounds = int(config.get("maxRounds") or DEFAULT_MAX_ROUNDS)
+
+    if isinstance(prof, dict):
+        if isinstance(prof.get("roles"), list) and prof["roles"]:
+            roles = [str(r).strip().lower() for r in prof["roles"] if str(r).strip()]
+        if isinstance(prof.get("maxRounds"), int) and prof["maxRounds"] >= 1:
+            max_rounds = prof["maxRounds"]
+
+    return {"jobType": jtype, "roles": roles, "maxRounds": max_rounds}
+
+
 def load_factory_config(target: Path) -> dict:
-    """Load optional factory/config.json with safe defaults."""
+    """Load optional factory/config.json with safe defaults and explicit error reporting."""
     config_path = target / "factory" / "config.json"
     roles = list(DEFAULT_ROLES)
     max_rounds = DEFAULT_MAX_ROUNDS
     worktree_mode = DEFAULT_WORKTREE_MODE
+    delivery_mode = DEFAULT_DELIVERY_MODE
     precedence = list(DEFAULT_CONFLICT_PRECEDENCE)
+    checks: dict[str, str] = {}
+    protected_paths: list[str] = []
+    profiles: dict[str, dict] = {
+        k: {"roles": list(v["roles"]) if v["roles"] is not None else None, "maxRounds": v["maxRounds"]}
+        for k, v in DEFAULT_PROFILES.items()
+    }
     source = "defaults"
+    warning: str | None = None
 
     if config_path.is_file():
         try:
             raw = json.loads(config_path.read_text(encoding="utf-8-sig"))
-            if isinstance(raw, dict):
+            if not isinstance(raw, dict):
+                warning = f"Invalid config in {config_path}: expected a JSON object; using defaults."
+            else:
                 source = str(config_path)
                 raw_roles = raw.get("roles")
                 if isinstance(raw_roles, list) and raw_roles and all(
@@ -81,23 +117,63 @@ def load_factory_config(target: Path) -> dict:
                 ):
                     roles = [r.strip().lower() for r in raw_roles]
                 raw_max = raw.get("maxRounds")
-                if isinstance(raw_max, int) and raw_max >= 1:
+                if isinstance(raw_max, int) and not isinstance(raw_max, bool) and raw_max >= 1:
                     max_rounds = raw_max
                 raw_wt = raw.get("worktreeMode")
                 if raw_wt in ("auto", "always", "never"):
                     worktree_mode = raw_wt
+                raw_dm = raw.get("deliveryMode")
+                if raw_dm in ("local", "pr"):
+                    delivery_mode = raw_dm
                 raw_prec = raw.get("conflictPrecedence")
                 if isinstance(raw_prec, list) and raw_prec and all(isinstance(p, str) for p in raw_prec):
                     precedence = [p.strip().lower() for p in raw_prec]
-        except (OSError, json.JSONDecodeError):
-            pass
+                raw_checks = raw.get("checks")
+                if isinstance(raw_checks, dict):
+                    for k, v in raw_checks.items():
+                        if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                            checks[k.strip().lower()] = v.strip()
+                raw_prot = raw.get("protectedPaths")
+                if isinstance(raw_prot, list):
+                    protected_paths = [
+                        p.strip().replace("\\", "/")
+                        for p in raw_prot
+                        if isinstance(p, str) and p.strip()
+                    ]
+                raw_profiles = raw.get("profiles")
+                if isinstance(raw_profiles, dict):
+                    for p_name, p_val in raw_profiles.items():
+                        if not isinstance(p_name, str) or not isinstance(p_val, dict):
+                            continue
+                        key = p_name.strip().lower()
+                        entry = dict(profiles.get(key, {"roles": None, "maxRounds": None}))
+                        if isinstance(p_val.get("roles"), list) and p_val["roles"] and all(
+                            isinstance(r, str) and r.strip() for r in p_val["roles"]
+                        ):
+                            entry["roles"] = [r.strip().lower() for r in p_val["roles"]]
+                        if (
+                            isinstance(p_val.get("maxRounds"), int)
+                            and not isinstance(p_val.get("maxRounds"), bool)
+                            and p_val["maxRounds"] >= 1
+                        ):
+                            entry["maxRounds"] = p_val["maxRounds"]
+                        profiles[key] = entry
+        except json.JSONDecodeError as exc:
+            warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
+        except OSError as exc:
+            warning = f"Could not read {config_path}: {exc}; falling back to defaults."
 
     return {
         "source": source,
+        "warning": warning,
         "roles": roles,
         "maxRounds": max_rounds,
         "worktreeMode": worktree_mode,
+        "deliveryMode": delivery_mode,
         "conflictPrecedence": precedence,
+        "checks": checks,
+        "protectedPaths": protected_paths,
+        "profiles": profiles,
     }
 
 
@@ -229,6 +305,157 @@ def detect_speckit_info(target: Path) -> dict:
     }
 
 
+def detect_project_checks(target: Path) -> dict:
+    """Auto-discover repository technology stack and runnable lint/typecheck/test/build commands."""
+    stacks: list[str] = []
+    checks: dict[str, str] = {}
+
+    pkg_path = target / "package.json"
+    if pkg_path.is_file():
+        stacks.append("node")
+        if (target / "tsconfig.json").is_file():
+            stacks.append("typescript")
+        runner = "npm run"
+        if (target / "pnpm-lock.yaml").is_file():
+            runner = "pnpm"
+        elif (target / "yarn.lock").is_file():
+            runner = "yarn"
+        elif (target / "bun.lockb").is_file() or (target / "bun.lock").is_file():
+            runner = "bun run"
+        try:
+            pkg = json.loads(pkg_path.read_text(encoding="utf-8-sig"))
+            scripts = pkg.get("scripts") if isinstance(pkg, dict) else None
+            if isinstance(scripts, dict):
+                if "lint" in scripts:
+                    checks.setdefault("lint", f"{runner} lint")
+                for tc_key in ("typecheck", "type-check", "check-types"):
+                    if tc_key in scripts:
+                        checks.setdefault("typecheck", f"{runner} {tc_key}")
+                        break
+                if "test" in scripts and "no test specified" not in str(scripts["test"]).lower():
+                    checks.setdefault("test", f"{runner} test")
+                if "build" in scripts:
+                    checks.setdefault("build", f"{runner} build")
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    pyproject = target / "pyproject.toml"
+    has_python = (
+        pyproject.is_file()
+        or (target / "requirements.txt").is_file()
+        or (target / "setup.py").is_file()
+        or any((target / "tests").glob("test_*.py")) if (target / "tests").is_dir() else False
+    )
+    if has_python:
+        stacks.append("python")
+        py_text = ""
+        if pyproject.is_file():
+            try:
+                py_text = pyproject.read_text(encoding="utf-8-sig")
+            except OSError:
+                py_text = ""
+        if "pytest" in py_text.lower() or (target / "pytest.ini").is_file() or (target / "conftest.py").is_file():
+            checks.setdefault("test", "pytest")
+        elif (target / "tests").is_dir():
+            checks.setdefault("test", "python -m unittest discover -s tests -v")
+        if "ruff" in py_text.lower() or (target / "ruff.toml").is_file():
+            checks.setdefault("lint", "ruff check .")
+        if "mypy" in py_text.lower() or (target / "mypy.ini").is_file():
+            checks.setdefault("typecheck", "mypy .")
+
+    if (target / "go.mod").is_file():
+        stacks.append("go")
+        checks.setdefault("test", "go test ./...")
+        checks.setdefault("lint", "go vet ./...")
+        checks.setdefault("build", "go build ./...")
+
+    if (target / "Cargo.toml").is_file():
+        stacks.append("rust")
+        checks.setdefault("test", "cargo test")
+        checks.setdefault("lint", "cargo clippy --all-targets")
+        checks.setdefault("build", "cargo build")
+
+    return {"detectedStacks": stacks, "detectedChecks": checks}
+
+
+def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: dict) -> dict:
+    """Assess repository agent-readiness and return actionable recommendations."""
+    proj = detect_project_checks(target)
+    detected_checks = proj["detectedChecks"]
+    effective_checks = {**detected_checks, **config_info.get("checks", {})}
+
+    workflows_dir = target / ".github" / "workflows"
+    has_ci = (
+        (workflows_dir.is_dir() and (any(workflows_dir.glob("*.yml")) or any(workflows_dir.glob("*.yaml"))))
+        or (target / ".gitlab-ci.yml").is_file()
+    )
+    has_agents_doc = any(
+        (target / rel).is_file()
+        for rel in ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md")
+    )
+    lessons_exists = (target / "factory" / "lessons.md").is_file()
+    pr_cli = "gh" if shutil.which("gh") else ("glab" if shutil.which("glab") else None)
+
+    checks_status = {
+        "gitReady": bool(git_info["isRepo"] and git_info["hasCommits"] and git_info["defaultBranch"]),
+        "speckitInstalled": bool(speckit_info["installed"]),
+        "constitutionExists": bool(speckit_info["constitutionExists"]),
+        "agentsDocExists": has_agents_doc,
+        "lessonsExists": lessons_exists,
+        "hasTests": "test" in effective_checks,
+        "hasLintOrTypecheck": ("lint" in effective_checks) or ("typecheck" in effective_checks),
+        "hasCI": has_ci,
+        "configValid": config_info["warning"] is None,
+    }
+
+    weights = {
+        "gitReady": 15,
+        "speckitInstalled": 15,
+        "constitutionExists": 10,
+        "agentsDocExists": 10,
+        "lessonsExists": 5,
+        "hasTests": 20,
+        "hasLintOrTypecheck": 10,
+        "hasCI": 10,
+        "configValid": 5,
+    }
+    score = sum(w for key, w in weights.items() if checks_status[key])
+
+    recommendations: list[str] = []
+    if not checks_status["gitReady"]:
+        recommendations.append("Initialize Git with an initial commit and default branch.")
+    if not checks_status["speckitInstalled"]:
+        recommendations.append("Initialize GitHub Spec Kit: `specify init --here --integration <agent>`.")
+    if not checks_status["constitutionExists"]:
+        recommendations.append("Create `.specify/memory/constitution.md` (or pass `--init-constitution`).")
+    if not checks_status["agentsDocExists"]:
+        recommendations.append("Add `AGENTS.md` (or `CLAUDE.md`) documenting repo conventions and verification commands.")
+    if not checks_status["hasTests"]:
+        recommendations.append("Add an automated test suite or declare `checks.test` in `factory/config.json`.")
+    if not checks_status["hasLintOrTypecheck"]:
+        recommendations.append("Configure linting or type-checking (`checks.lint` / `checks.typecheck`) for faster feedback loops.")
+    if not checks_status["hasCI"]:
+        recommendations.append("Add CI workflows (`.github/workflows/ci.yml`) to verify branches and pull requests.")
+    if not checks_status["configValid"]:
+        recommendations.append(f"Fix `factory/config.json`: {config_info['warning']}")
+    if config_info.get("deliveryMode") == "pr" and not pr_cli:
+        recommendations.append("Install GitHub CLI (`gh`) or GitLab CLI (`glab`) to automate PR creation in `deliveryMode: pr`.")
+
+    return {
+        "score": score,
+        "maxScore": 100,
+        "detectedStacks": proj["detectedStacks"],
+        "detectedChecks": detected_checks,
+        "configuredChecks": config_info.get("checks", {}),
+        "hasCI": has_ci,
+        "hasAgentsDoc": has_agents_doc,
+        "lessonsExists": lessons_exists,
+        "prCliAvailable": pr_cli,
+        "readiness": checks_status,
+        "recommendations": recommendations,
+    }
+
+
 def copy_if_missing(src: Path, dst: Path, force: bool, created: list[str], skipped: list[str]) -> None:
     if dst.exists() and not force:
         skipped.append(str(dst))
@@ -267,6 +494,11 @@ def main() -> int:
         action="store_true",
         help="Inspect environment without creating any files.",
     )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Include stack/check auto-discovery and agent-readiness doctor report.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -287,6 +519,8 @@ def main() -> int:
         copy_if_missing(assets_dir / "dashboard.html", factory_dir / "dashboard.html", args.force, created, skipped)
         copy_if_missing(assets_dir / "backlog.md", factory_dir / "backlog.md", args.force, created, skipped)
         copy_if_missing(assets_dir / "README.md", factory_dir / "README.md", args.force, created, skipped)
+        if (assets_dir / "lessons.md").is_file():
+            copy_if_missing(assets_dir / "lessons.md", factory_dir / "lessons.md", args.force, created, skipped)
         if args.init_constitution:
             copy_if_missing(
                 assets_dir / "constitution.md",
@@ -300,13 +534,13 @@ def main() -> int:
     speckit_info = detect_speckit_info(target)
     config_info = load_factory_config(target)
 
-    # Validate board.json if present
+    # Validate board.json if present (support UTF-8 with or without BOM consistently with board.py)
     board_path = factory_dir / "board.json"
     board_valid = False
     board_jobs = 0
     if board_path.is_file():
         try:
-            board = json.loads(board_path.read_text(encoding="utf-8"))
+            board = json.loads(board_path.read_text(encoding="utf-8-sig"))
             if isinstance(board, dict) and isinstance(board.get("jobs"), list):
                 board_valid = True
                 board_jobs = len(board["jobs"])
@@ -329,6 +563,9 @@ def main() -> int:
         "git": git_info,
         "speckit": speckit_info,
     }
+    if args.doctor:
+        result["doctor"] = run_doctor(target, git_info, speckit_info, config_info)
+
     print(json.dumps(result, indent=2))
     return 0
 

@@ -139,6 +139,89 @@ class TestInitFactory(unittest.TestCase):
             self.assertIsNone(data["git"]["defaultBranch"])
             self.assertTrue(data["git"]["defaultBranchWarning"])
 
+    def test_surfaces_config_warning_for_invalid_config_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            (root / "factory").mkdir()
+            (root / "factory" / "config.json").write_text("{ invalid json", encoding="utf-8")
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertIsNotNone(data["config"]["warning"])
+            self.assertIn("Invalid JSON", data["config"]["warning"])
+
+    def test_loads_v3_config_fields_and_scaffolds_lessons(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            (root / "factory").mkdir()
+            (root / "factory" / "config.json").write_text(
+                json.dumps(
+                    {
+                        "roles": ["security", "code", "qa"],
+                        "maxRounds": 3,
+                        "worktreeMode": "always",
+                        "deliveryMode": "pr",
+                        "checks": {"test": "python -m unittest", "lint": "ruff check ."},
+                        "protectedPaths": [".github/workflows/", "migrations/"],
+                        "profiles": {
+                            "bugfix": {"roles": ["code", "security", "qa"], "maxRounds": 2},
+                            "quick": {"roles": ["code"], "maxRounds": 1},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            cfg = data["config"]
+            self.assertEqual(cfg["deliveryMode"], "pr")
+            self.assertEqual(cfg["checks"]["test"], "python -m unittest")
+            self.assertEqual(cfg["protectedPaths"], [".github/workflows/", "migrations/"])
+            self.assertEqual(cfg["profiles"]["bugfix"]["roles"], ["code", "security", "qa"])
+            self.assertEqual(cfg["profiles"]["quick"]["maxRounds"], 1)
+            self.assertTrue((root / "factory" / "lessons.md").is_file())
+
+    def test_doctor_mode_detects_project_checks_and_agent_readiness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            (root / "package.json").write_text(
+                json.dumps(
+                    {
+                        "name": "demo-app",
+                        "scripts": {
+                            "lint": "eslint .",
+                            "typecheck": "tsc --noEmit",
+                            "test": "vitest run",
+                            "build": "vite build",
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / ".github" / "workflows").mkdir(parents=True)
+            (root / ".github" / "workflows" / "ci.yml").write_text("name: CI\n", encoding="utf-8")
+
+            proc = run_cmd(
+                [sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only", "--doctor"],
+                root,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            doctor = data["doctor"]
+            self.assertIn("node", doctor["detectedStacks"])
+            self.assertIn("lint", doctor["detectedChecks"])
+            self.assertIn("test", doctor["detectedChecks"])
+            self.assertIn("build", doctor["detectedChecks"])
+            self.assertTrue(doctor["hasCI"])
+            self.assertIsInstance(doctor["score"], int)
+            self.assertIsInstance(doctor["recommendations"], list)
+
 
 if __name__ == "__main__":
     unittest.main()

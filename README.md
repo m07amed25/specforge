@@ -32,7 +32,7 @@
 
 ---
 
-**SpecForge** orchestrates feature requests end-to-end through **GitHub Spec Kit's native Spec-Driven Development lifecycle**, isolated Git feature branches & worktrees, **4 parallel independent reviewers** (Security, UX, UI, Code) guarded by a programmatic **`WAIT FOR ALL`** anti-rubber-stamp barrier, bounded rework (max 2 rounds), an **independent approval gate** that re-runs repository checks, safe `--no-ff` merging, and a **single-file live HTML dashboard**.
+**SpecForge** turns any coding agent into a **full-SDLC, parallel-reviewed, visually observable software factory** — covering **Spec Kit features**, **root-cause bugfixes (`fix`)**, **behavior-preserving refactors (`refactor`)**, **quick hotfixes (`quick`)**, **brownfield onboarding & Agent Readiness audits (`doctor`)**, **release changelogs (`release`)**, **12 specialist role playbooks**, a programmatic **`WAIT FOR ALL`** anti-rubber-stamp barrier, **deterministic check/secret/protected-path/merge-conflict guardrails (`run_checks.py`)**, **local merge or Pull Request delivery**, **compounding institutional memory (`lessons.md`)**, and a **single-file live HTML dashboard with Analytics & Live Git Diff**.
 
 Packaged simultaneously as a universal **`agentskills.io` skill** (`npx skills`) and a **GitHub Spec Kit extension** (`specify extension add`), it works across **Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, GitHub Copilot, OpenCode, Windsurf, Cline**, and more — with **zero runtime dependencies**.
 
@@ -127,24 +127,34 @@ Use `/factory` (via Open Agent Skill) or `/speckit-factory-run` / `/speckit.fact
 
 | Command | What It Does |
 |---|---|
-| `/factory Add API rate limiting` | Runs full SDD → branch/worktree → build → 4 parallel reviews → bounded rework → independent approval → safe merge |
-| `/factory next` | Picks the first unchecked `- [ ]` item in `factory/backlog.md` and marks it `[x]` **only** after the job reaches `merged` |
-| `/factory status` | Displays the live job summary and runs deterministic on-disk crash recovery (`board.py recover`) for interrupted jobs |
+| `/factory Add API rate limiting` | **Feature track**: full Spec Kit SDD → build → `run_checks.py` → parallel reviews → approval → local merge or PR |
+| `/factory fix Login timeout on retry` | **Bugfix track**: reproduce → `rca.md` root cause → failing regression test first → minimal patch → review → deliver |
+| `/factory refactor Extract auth middleware` | **Refactor track**: characterization tests first → behavior-preserving refactor → review → deliver |
+| `/factory quick Bump timeout to 30s` | **Fast track**: lightweight hotfix/chore with targeted tests & streamlined review profile |
+| `/factory next` | Picks the first eligible unchecked `- [ ]` item in `factory/backlog.md` (honoring `[depends: <id>]` and `[bugfix]`/`[refactor]`/`[quick]` tags) |
+| `/factory doctor` / `/factory onboard` | Auto-discovers stack + lint/typecheck/test/build commands and scores Agent Readiness (0–100) |
+| `/factory status` / `/factory resume <job-id>` | Displays the live job summary and runs worktree-aware crash recovery (`board.py recover`) |
 | `/factory rework <job-id> <note>` | Logs timestamped rework notes, updates specs if scope changed, resumes `builder-<job-id>`, and runs a fresh review round |
-| `/factory approve <job-id>` | Surfaces every unresolved risk from a `needs-human` job and merges safely **only** after explicit human confirmation |
-| `/speckit-factory-init` | *(Extension command)* Scaffolds `factory/` (`board.json`, `dashboard.html`, `backlog.md`, `README.md`) and inspects Git + Spec Kit readiness |
+| `/factory approve <job-id>` | Surfaces every unresolved risk from a `needs-human` job and delivers only after explicit human confirmation |
+| `/factory cancel <job-id> [reason]` | Cancels a non-merged job cleanly while preserving its audit trail |
+| `/factory release [since]` | Generates grouped Markdown release notes / `CHANGELOG.md` from merged jobs |
+| `/speckit-factory-init` | *(Extension command)* Scaffolds `factory/` (`board.json`, `dashboard.html`, `backlog.md`, `lessons.md`, `README.md`) and runs `--doctor` |
 
-> **Auto-bootstrap on first run**: `scripts/init_factory.py` automatically scaffolds `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, and `factory/README.md` without ever overwriting existing files. Pass `--init-constitution` to also seed `.specify/memory/constitution.md`.
+> **Auto-bootstrap on first run**: `scripts/init_factory.py` automatically scaffolds `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, and `factory/README.md` without ever overwriting existing files. Pass `--init-constitution` to also seed `.specify/memory/constitution.md`.
 
 ### 3. Watch the Pipeline Live
 
 ```bash
-# Recommended: serve from repository root so both specs/ and factory/jobs/ render inline
+# Recommended: SpecForge zero-dep server (auto-resolves active worktrees & enables Live Git Diff)
+python3 skills/factory/scripts/serve_dashboard.py --target .
+# Open http://127.0.0.1:8000/factory/dashboard.html
+
+# Or plain static server from repository root:
 python3 -m http.server
 # Open http://localhost:8000/factory/dashboard.html
 ```
 
-*(On Windows use `python -m http.server`. You can also serve from `factory/` via `cd factory && python3 -m http.server` → `http://localhost:8000/dashboard.html`.)*
+*(On Windows use `python` instead of `python3`.)*
 
 <details>
 <summary><strong>Example: What SpecForge produces on disk &amp; in Git for a single job</strong></summary>
@@ -242,19 +252,24 @@ flowchart TD
     style HUMAN fill:#DC2626,stroke:#B91C1C,color:#FFFFFF
 ```
 
-### The 7 Specialized Roles & Least-Privilege Boundaries
+### The 12 Specialized Roles & Least-Privilege Boundaries
 
 Every role is defined as a portable, agent-agnostic Markdown playbook under [`skills/factory/references/roles/`](skills/factory/references/roles/) with explicit input contracts, output schemas, and strict write boundaries. **No role may modify `factory/board.json`, merge branches, or approve its own work.**
 
-| Role | Playbook | Recommended Tier | Exclusive Write Boundary | Responsibility |
+| Role | Playbook | Tier | Exclusive Write Boundary | Responsibility |
 |---|---|---|---|---|
-| **Spec Coordinator** | [`spec-coordinator.md`](skills/factory/references/roles/spec-coordinator.md) | High-Reasoning | `specs/<job-id>/` | Executes native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze`; resolves `[NEEDS CLARIFICATION]` and critical consistency findings. |
-| **Builder** | [`builder.md`](skills/factory/references/roles/builder.md) | High-Reasoning | Feature code, tests, `tasks.md` `[X]`, `build.md` | Implements dependency-ordered tasks on `factory/<job-id>`, runs actual repo checks, commits cleanly, and resumes on rework as `builder-<job-id>`. |
+| **Spec Coordinator** | [`spec-coordinator.md`](skills/factory/references/roles/spec-coordinator.md) | High-Reasoning | `specs/<job-id>/` | Executes native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze`; resolves `[NEEDS CLARIFICATION]` and consistency errors. |
+| **Bug Investigator** | [`bug-investigator.md`](skills/factory/references/roles/bug-investigator.md) | High-Reasoning | `factory/jobs/<job-id>/rca.md` | Reproduces defects, isolates true root cause with evidence, and defines the failing-test-first regression plan for `/factory fix`. |
+| **Builder** | [`builder.md`](skills/factory/references/roles/builder.md) | High-Reasoning | Feature code, tests, `tasks.md` `[X]`, `build.md` | Implements features, root-cause fixes, refactors, or hotfixes on `factory/<job-id>`, runs checks, commits cleanly, and resumes on rework. |
 | **Security Reviewer** | [`reviewer-security.md`](skills/factory/references/roles/reviewer-security.md) | High-Reasoning | `round-<N>/review-security.md` | Read-only audit of injection vectors, input/output sanitization, auth/privilege boundaries, secrets, SSRF/CSRF/CORS, and dependency risk. |
 | **UX Reviewer** | [`reviewer-ux.md`](skills/factory/references/roles/reviewer-ux.md) | Balanced | `round-<N>/review-ux.md` | Read-only audit of user journeys, error/empty/loading states, accessibility (keyboard, ARIA, contrast), and CLI/API ergonomics. |
-| **UI Design Reviewer** | [`reviewer-ui.md`](skills/factory/references/roles/reviewer-ui.md) | Balanced | `round-<N>/review-ui.md` | Read-only audit of layout hierarchy, responsiveness, status clarity, and token consistency (returns `VERDICT: PASS (N/A)` when no UI surface changed). |
+| **UI Design Reviewer** | [`reviewer-ui.md`](skills/factory/references/roles/reviewer-ui.md) | Balanced | `round-<N>/review-ui.md` | Read-only audit of layout hierarchy, responsiveness, status clarity, and token consistency (`VERDICT: PASS (N/A)` when no UI changed). |
 | **Code Quality Reviewer** | [`reviewer-code.md`](skills/factory/references/roles/reviewer-code.md) | Balanced | `round-<N>/review-code.md` | Read-only audit of correctness, edge cases, architecture vs. `plan.md`, maintainability, test coverage, and truthful task completion. |
-| **Approver** | [`approver.md`](skills/factory/references/roles/approver.md) | High-Reasoning | `factory/jobs/<job-id>/decision.md` | Independent skeptical verifier across 8 dimensions; **re-runs repository tests/lint/build itself** before writing `APPROVE` or `ESCALATE`. |
+| **QA Reviewer** *(plug-in)* | [`reviewer-qa.md`](skills/factory/references/roles/reviewer-qa.md) | Balanced | `round-<N>/review-qa.md` | Adversarial QA breaking the self-test trap: boundary values, negative paths, flakiness, and independent runtime/E2E verification. |
+| **Perf / SRE Reviewer** *(plug-in)* | [`reviewer-perf.md`](skills/factory/references/roles/reviewer-perf.md) | Balanced | `round-<N>/review-perf.md` | Read-only audit of N+1 queries, memory/resource leaks, timeouts/retries/idempotency, concurrency safety, and observability. |
+| **Data & Contract Reviewer** *(plug-in)* | [`reviewer-data.md`](skills/factory/references/roles/reviewer-data.md) | High-Reasoning | `round-<N>/review-data.md` | Read-only audit of backward-compatible schema evolution, expand-contract migrations, rollback safety, and API wire contracts. |
+| **DevOps Reviewer** *(plug-in)* | [`reviewer-devops.md`](skills/factory/references/roles/reviewer-devops.md) | Balanced | `round-<N>/review-devops.md` | Read-only audit of dependency/lockfile supply chain, `.env.example`, containers/IaC, cross-OS portability, and CI/CD safety. |
+| **Approver** | [`approver.md`](skills/factory/references/roles/approver.md) | High-Reasoning | `factory/jobs/<job-id>/decision.md` | Independent skeptical verifier across 8 dimensions; **independently verifies `run_checks.py` and repo checks** before `APPROVE` or `ESCALATE`. |
 
 ---
 
@@ -273,59 +288,86 @@ SpecForge's orchestrator ([`skills/factory/SKILL.md`](skills/factory/SKILL.md)) 
 
 ## Configuration
 
-Every repository works out of the box with sensible defaults. To customize reviewer roles, rework limits, worktree isolation, or conflict precedence, add an optional `factory/config.json` — automatically picked up by `init_factory.py`, `board.py`, `validate_round.py`, and `dashboard.html` with zero code edits:
+Every repository works out of the box with sensible defaults. To customize reviewer roles, per-track profiles, deterministic verification checks, protected paths, delivery mode (`local` vs. `pr`), rework limits, worktree isolation, or conflict precedence, add an optional `factory/config.json`:
 
 ```json
 {
   "roles": ["security", "ux", "ui", "code"],
   "maxRounds": 2,
   "worktreeMode": "auto",
-  "conflictPrecedence": ["constitution", "security", "spec", "code", "ux", "ui"]
+  "deliveryMode": "local",
+  "conflictPrecedence": ["constitution", "security", "spec", "code", "ux", "ui"],
+  "checks": {
+    "lint": "ruff check .",
+    "test": "python -m unittest discover -s tests -v"
+  },
+  "protectedPaths": [".github/workflows/", "migrations/"],
+  "profiles": {
+    "bugfix": { "roles": ["security", "code", "qa"], "maxRounds": 2 },
+    "refactor": { "roles": ["code", "security"], "maxRounds": 2 },
+    "quick": { "roles": ["code", "security"], "maxRounds": 1 }
+  }
 }
 ```
 
 | Option | Default | Description |
 |---|---|---|
-| `roles` | `["security", "ux", "ui", "code"]` | Non-empty list of reviewer keys (`review-<role>.md`). Add custom roles (e.g., `"perf"`, `"db"`, `"a11y"`) and they flow automatically into the barrier validator and live dashboard. |
+| `roles` | `["security", "ux", "ui", "code"]` | Reviewer role keys (`review-<role>.md`). Plug-in playbooks ship for `qa`, `perf`, `data`, and `devops`. |
 | `maxRounds` | `2` | Maximum review rounds before unresolved `VERDICT: CHANGES` halts the job in `needs-human`. |
-| `worktreeMode` | `"auto"` | `"auto"` (create `../wt-<job-id>` when another job is already active), `"always"` (always isolate jobs in a worktree, even with dirty user files on the main checkout), or `"never"`. |
+| `worktreeMode` | `"auto"` | `"auto"` (create `../wt-<job-id>` on concurrent jobs), `"always"` (always isolate), or `"never"`. |
+| `deliveryMode` | `"local"` | `"local"` (`git merge --no-ff`) or `"pr"` (push branch, generate `pr-body.md`, and open a Pull Request). |
 | `conflictPrecedence` | `["constitution", "security", "spec", "code", "ux", "ui"]` | Strict resolution hierarchy when two reviewers give contradictory recommendations during rework aggregation. |
+| `checks` | `{}` | Named verification commands (`lint`, `typecheck`, `test`, `build`) executed by `run_checks.py` and enforced before merge/PR. |
+| `protectedPaths` | `[]` | Directory prefixes or globs that trigger a guardrail escalation when touched. |
+| `profiles` | Built-in track defaults | Per-track overrides (`feature`, `bugfix`, `refactor`, `quick`) for `roles` and `maxRounds`. |
 
 ---
 
 ## Programmatic Guardrails and CLI Scripts
 
-All state mutations, review synchronization, decision validation, and recovery checks are enforced by **four zero-dependency Python 3 standard-library scripts** inside [`skills/factory/scripts/`](skills/factory/scripts/):
+All state mutations, verification checks, safety scanners, review synchronization, decision validation, dashboard serving, and integrity checks are enforced by **six zero-dependency Python 3 standard-library scripts** inside [`skills/factory/scripts/`](skills/factory/scripts/):
 
 | Script | Responsibility |
 |---|---|
-| [`init_factory.py`](skills/factory/scripts/init_factory.py) | Non-destructive repo bootstrapper (`factory/` scaffolding + optional `--init-constitution`), Git/branch inspection, `dirtyUserFiles` vs. `dirtyFactoryFiles` separation, Spec Kit auto-detection, and `factory/config.json` loader. |
-| [`board.py`](skills/factory/scripts/board.py) | Sole-writer CLI for `factory/board.json` enforcing atomic UTF-8 (no-BOM) writes (`board.json.tmp` → JSON validation → `os.replace`), strict state-machine transition guards, collision-free job IDs, stage timing history, Git/task metrics, backlog check-off, and deterministic crash recovery. |
-| [`validate_round.py`](skills/factory/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier (enforces line-1 verdict, non-empty `## Summary`, `## Evidence & File References`, matching `## Final Verdict`, `PASS (N/A)` support, and `--check-freshness` mtime vs. latest commit) plus `--validate-decision` for `decision.md`. |
-| [`check_integrity.py`](skills/factory/scripts/check_integrity.py) | Repository self-check verifying template sync (`dashboard.html`, `README.md`, `constitution.md`), `board.json` schema/BOM hygiene, role verdict contracts, Claude wrapper delegation, and `node --check` syntax validation on inline dashboard JS. |
+| [`init_factory.py`](skills/factory/scripts/init_factory.py) | Non-destructive repo bootstrapper (`factory/` scaffolding including `lessons.md` + optional `--init-constitution`), Git/branch inspection, `dirtyUserFiles` vs. `dirtyFactoryFiles`, Spec Kit & stack/check auto-detection, `config.json` validation, and `--doctor` Agent Readiness scorer. |
+| [`board.py`](skills/factory/scripts/board.py) | Sole-writer CLI for `factory/board.json` enforcing atomic UTF-8 (no-BOM) writes, worktree resolution, state-machine & `start-round` guards, job profiles, checks/review/decision gates, PR tracking (`record-pr`), cancellation (`cancel-job`), backlog management (`add-backlog`, `complete-backlog`), `changelog`, and crash recovery. |
+| [`validate_round.py`](skills/factory/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier (line-1 verdict, non-empty required sections, explicit matching `## Final Verdict`, `PASS (N/A)`, branch/worktree-aware `--check-freshness`) plus `--validate-decision` (with freshness) for `decision.md`. |
+| [`run_checks.py`](skills/factory/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, and non-destructive `git merge-tree` conflict dry-run. |
+| [`serve_dashboard.py`](skills/factory/scripts/serve_dashboard.py) | Localhost-only zero-dep HTTP server serving from repo root with transparent active-worktree artifact resolution and read-only `/api/diff/<job-id>` for live Git diffs. |
+| [`check_integrity.py`](skills/factory/scripts/check_integrity.py) | Repository self-check verifying template sync (`dashboard.html`, `README.md`, `lessons.md`, `constitution.md`), script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, Claude wrapper delegation, and `node --check` on inline dashboard JS. |
 
 <details>
 <summary><strong>Full CLI Command Reference</strong></summary>
 
 ```bash
-# 1. Bootstrap or inspect repository readiness (machine-readable JSON)
-python3 skills/factory/scripts/init_factory.py --target . [--check-only] [--init-constitution] [--force]
+# 1. Bootstrap, inspect, or score Agent Readiness (--doctor)
+python3 skills/factory/scripts/init_factory.py --target . [--check-only] [--doctor] [--init-constitution] [--force]
 
-# 2. Sole-writer board.json state machine & recovery
-python3 skills/factory/scripts/board.py allocate-id      --target . --title "<feature title>" [--slug "<slug>"]
-python3 skills/factory/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--backlog-item "<item>"] [--worktree-path "<path>"]
+# 2. Sole-writer board.json state machine, backlog, PR, cancel, changelog & recovery
+python3 skills/factory/scripts/board.py allocate-id      --target . --title "<title>" [--slug "<slug>"]
+python3 skills/factory/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--type feature|bugfix|refactor|quick] [--issue "<ref>"] [--delivery-mode local|pr] [--backlog-item "<item>"] [--worktree-path "<path>"]
 python3 skills/factory/scripts/board.py transition       --target . --job "<job-id>" --stage "<stage>" [--sdd-phase "<phase>"] [--decision "<APPROVE|ESCALATE>"] [--escalation-reason "<reason>"] [--override]
 python3 skills/factory/scripts/board.py start-round      --target . --job "<job-id>" [--round <N>]
 python3 skills/factory/scripts/board.py record-round     --target . --job "<job-id>" --round <N> [--check-freshness]
 python3 skills/factory/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
+python3 skills/factory/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
+python3 skills/factory/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
 python3 skills/factory/scripts/board.py complete-backlog --target . --job "<job-id>"
+python3 skills/factory/scripts/board.py cancel-job       --target . --job "<job-id>" [--reason "<reason>"]
+python3 skills/factory/scripts/board.py changelog        --target . [--since "<YYYY-MM-DD>"] [--write CHANGELOG.md]
 python3 skills/factory/scripts/board.py recover          --target . [--job "<job-id>"]
 
-# 3. Standalone review barrier & decision validator (exit 0 = valid, 2 = incomplete/invalid)
-python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --round <N> [--check-freshness]
-python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --validate-decision
+# 3. Deterministic verification checks, secret scanner, protected paths & merge dry-run
+python3 skills/factory/scripts/run_checks.py --target . --job "<job-id>" [--auto] [--cmd name=command]
 
-# 4. Repository integrity verifier
+# 4. Standalone review barrier & decision validator (exit 0 = valid, 2 = incomplete/invalid)
+python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --round <N> [--check-freshness] [--worktree-path "<path>"] [--branch "<branch>"] [--roles "security,code"]
+python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --validate-decision [--check-freshness]
+
+# 5. Live visual dashboard server (worktree-aware + live Git diff)
+python3 skills/factory/scripts/serve_dashboard.py --target . [--port 8000] [--no-open]
+
+# 6. Repository integrity verifier
 python3 skills/factory/scripts/check_integrity.py --root .
 ```
 
@@ -337,25 +379,23 @@ python3 skills/factory/scripts/check_integrity.py --root .
 <summary><strong>State Machine Transitions, Escalation Triggers &amp; Recovery Checkpoints</strong></summary>
 
 **Enforced stage progression (`board.py`)**:
-- `specifying` → `clarifying` → `planning` → `tasks` → `analyzing` → `implementing` → `review`
-- `review` → `approving` *(blocked programmatically unless `validate_round.py` confirms all configured roles `PASS`)*
+- Feature track: `specifying` → `clarifying` → `planning` → `tasks` → `analyzing` → `implementing` → `review` *(lightweight `bugfix`/`refactor`/`quick` tracks may advance straight from `specifying`/`planning` to `implementing`)*
+- `review` → `approving` *(blocked programmatically unless `validate_round.py --check-freshness` confirms all profile roles `PASS`)*
 - `review` → `rework` *(when ≥ 1 role returns `CHANGES` and `round < maxRounds`)* → `review` *(via `board.py start-round`)*
 - `review` → `needs-human` *(when ≥ 1 role returns `CHANGES` and `round >= maxRounds`)*
-- `approving` → `merging` *(blocked programmatically unless `decision.md` passes `--validate-decision` with `APPROVE`)*
+- `approving` → `merging` or `pr-open` *(blocked programmatically unless `decision.md` passes `--validate-decision --check-freshness` with `APPROVE` AND `checks.json`, when present, passes)*
 - `approving` → `needs-human` *(when `decision.md` begins with `ESCALATE`)*
-- `merging` → `merged` *(only after verified Git merge commit on `<DEFAULT_BRANCH>`)*
-- `needs-human` → `merging` → `merged` *(only via `/factory approve <job-id>` after explicit human confirmation + `--override`)* or `needs-human` → `rework` *(via `/factory rework <job-id> <note>`)*
+- `merging` / `pr-open` → `merged`
+- Any non-terminal stage → `cancelled` *(via `board.py cancel-job`)* or `needs-human`
 
 **Automatic `needs-human` halt conditions**:
 - Final review round (`maxRounds`) still contains `VERDICT: CHANGES`
-- `approver` outputs `ESCALATE` (including any failed independent test/lint/build check)
+- Failing checks, leaked secrets, unapproved `protectedPaths`, or merge conflict detected by `run_checks.py`
+- `approver` outputs `ESCALATE`
 - Merge conflict on `<DEFAULT_BRANCH>` (orchestrator immediately runs `git merge --abort`)
 - Uncommitted user files (`dirtyUserFiles`) blocking safe branch checkout (when not in `worktreeMode: "always"`)
 
-**Deterministic crash recovery (`board.py recover`)**:
-Inspects on-disk `specs/<id>/`, `factory/jobs/<id>/`, `validate_round.py`, and `git merge-base --is-ancestor` to pinpoint the true checkpoint (`specifying_complete`, `clarifying_complete`, `planning_complete`, `tasks_complete`, `implementing_complete`, `review_round_<N>_complete`, `approving_complete_<decision>`, or `merged`) so interrupted sessions resume cleanly without repeating finished work.
-
-See [`skills/factory/references/board-schema.md`](skills/factory/references/board-schema.md) for the complete schema and v1/v2 compatibility specification.
+See [`skills/factory/references/board-schema.md`](skills/factory/references/board-schema.md) for the complete v1/v2/v3 backward-compatible schema and worktree-aware recovery specification.
 
 </details>
 
@@ -367,28 +407,30 @@ See [`skills/factory/references/board-schema.md`](skills/factory/references/boar
 specforge/
 ├── AGENTS.md                        # Universal cross-agent repository instructions
 ├── CLAUDE.md                        # Claude Code entry pointer & local setup guide
-├── extension.yml                    # GitHub Spec Kit extension manifest (v2.0.0)
+├── extension.yml                    # GitHub Spec Kit extension manifest (v3.0.0)
 ├── commands/                        # Spec Kit extension commands (speckit.factory.run, speckit.factory.init)
 ├── assets/
 │   ├── brand/                       # Master SVGs, light/dark lockups, favicons, social preview & BRAND.md
 │   └── screenshots/                 # Adaptive light/dark dashboard & artifact inspector previews
 ├── skills/
 │   └── factory/                     # Canonical Open Agent Skill (agentskills.io / npx skills)
-│       ├── SKILL.md                 # Cross-agent orchestrator + Agent Runtime Adapter
+│       ├── SKILL.md                 # Cross-agent full-SDLC orchestrator + Agent Runtime Adapter
 │       ├── references/
 │       │   ├── board-schema.md      # Canonical board.json state machine, config.json & recovery spec
-│       │   └── roles/               # 7 portable role playbooks (spec-coordinator, builder, 4 reviewers, approver)
+│       │   └── roles/               # 12 portable role playbooks (4 core, 4 default reviewers, 4 plug-in specialists)
 │       ├── scripts/
-│       │   ├── init_factory.py      # Zero-dep Python 3 bootstrapper & Spec Kit / config detector
+│       │   ├── init_factory.py      # Zero-dep Python 3 bootstrapper, config loader & --doctor scorer
 │       │   ├── board.py             # Zero-dep Python 3 sole-writer state-machine CLI & recovery
 │       │   ├── validate_round.py    # Zero-dep Python 3 WAIT FOR ALL barrier & decision validator
-│       │   └── check_integrity.py   # Template sync, role contract & dashboard JS verifier
-│       └── assets/                  # Portable templates: dashboard.html, board.json, backlog.md, constitution.md, README.md
-├── tests/                           # Zero-dep Python unittest suite (15 tests covering all scripts & integrity)
+│       │   ├── run_checks.py        # Zero-dep Python 3 check runner, secret/path guardrails & merge dry-run
+│       │   ├── serve_dashboard.py   # Zero-dep Python 3 localhost dashboard server with worktree & diff API
+│       │   └── check_integrity.py   # Template sync, script compilation, role contracts & dashboard JS verifier
+│       └── assets/                  # Portable templates: dashboard.html, board.json, backlog.md, lessons.md, constitution.md, README.md
+├── tests/                           # Zero-dep Python unittest suite covering all scripts & integrity
 ├── .github/workflows/ci.yml         # Cross-OS GitHub Actions CI (ubuntu-latest + windows-latest)
-├── .claude/                         # Thin Claude Code wrapper & 7 specialized subagents
+├── .claude/                         # Thin Claude Code wrapper & specialized subagents
 ├── .specify/                        # Local GitHub Spec Kit v1.4.3 installation & constitution
-└── factory/                         # Ready-to-run local factory board, backlog, dashboard & operational guide
+└── factory/                         # Ready-to-run local factory board, backlog, lessons, dashboard & operational guide
 ```
 
 ### Further Reading
@@ -406,19 +448,20 @@ specforge/
 SpecForge ships with a zero-dependency `unittest` suite and automated integrity checks verified on **Ubuntu and Windows** via [GitHub Actions CI](.github/workflows/ci.yml):
 
 ```bash
-# Run all 15 Python unit & integration tests
+# Run all Python unit & integration tests
 python -m unittest discover -s tests -v
 
-# Verify template sync, board JSON hygiene, role contracts & dashboard JS syntax (16 checks)
+# Verify template sync, script syntax, board JSON hygiene, 12 role contracts & dashboard JS syntax
 python skills/factory/scripts/check_integrity.py --root .
 
-# Dry-run factory environment detection
-python skills/factory/scripts/init_factory.py --target . --check-only
+# Dry-run factory environment detection & Agent Readiness doctor
+python skills/factory/scripts/init_factory.py --target . --check-only --doctor
 ```
 
-> **Template Sync Rule**: When updating the dashboard, operational README, or starter constitution, keep these pairs identical (enforced by `check_integrity.py` in CI):
+> **Template Sync Rule**: When updating the dashboard, operational README, lessons template, or starter constitution, keep these four pairs identical (enforced by `check_integrity.py` in CI):
 > - `skills/factory/assets/dashboard.html` == `factory/dashboard.html`
 > - `skills/factory/assets/README.md` == `factory/README.md`
+> - `skills/factory/assets/lessons.md` == `factory/lessons.md`
 > - `skills/factory/assets/constitution.md` == `.specify/memory/constitution.md`
 
 ---

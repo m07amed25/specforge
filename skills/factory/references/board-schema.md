@@ -1,12 +1,12 @@
-# Factory Board Schema, Config & State Machine
+# Factory Board Schema, Config & State Machine (SpecForge v3)
 
 `factory/board.json` is the canonical durable orchestration state for the Spec Kit–Powered Visual Software Factory.
 
 **Sole Writer Invariant**: ONLY the `/factory` orchestrator may write to `factory/board.json`, using `scripts/board.py` (which writes UTF-8 without BOM atomically via `factory/board.json.tmp` -> JSON validation -> `os.replace`). Subagents and review passes MUST NEVER modify `factory/board.json`.
 
-## Schema (Version 1 — Backward-Compatible)
+## Schema (Version 1 — Fully Backward-Compatible with v1/v2/v3)
 
-All new v2 fields (`worktreePath`, `stageHistory`, `metrics`) are optional so existing v1 boards remain 100% compatible.
+All v2/v3 fields (`jobType`, `issueRef`, `worktreePath`, `deliveryMode`, `prUrl`, `prStatus`, `checksStatus`, `maxRounds`, `stageHistory`, `metrics`) are optional so existing v1/v2 boards remain 100% compatible.
 
 ```json
 {
@@ -15,14 +15,21 @@ All new v2 fields (`worktreePath`, `stageHistory`, `metrics`) are optional so ex
     {
       "id": "001-rate-limiting",
       "title": "Add API rate limiting",
+      "jobType": "feature",
       "branch": "factory/001-rate-limiting",
       "specDir": "specs/001-rate-limiting",
       "builderName": "builder-001-rate-limiting",
       "backlogItem": null,
+      "issueRef": "#42",
       "worktreePath": null,
+      "deliveryMode": "local",
+      "prUrl": null,
+      "prStatus": null,
+      "checksStatus": "PASS",
       "stage": "review",
       "sddPhase": "implement",
       "round": 1,
+      "maxRounds": 2,
       "reviews": {
         "security": "PASS",
         "ux": "PASS",
@@ -71,58 +78,83 @@ All new v2 fields (`worktreePath`, `stageHistory`, `metrics`) are optional so ex
 
 ## Optional Factory Configuration (`factory/config.json`)
 
-Repositories may optionally create `factory/config.json` to customize reviewer roles, round limits, worktree mode, or reviewer conflict precedence without modifying scripts or the dashboard:
+Repositories may optionally create `factory/config.json` to customize reviewer roles, verification checks, protected paths, delivery mode, job profiles, round limits, worktree mode, or reviewer conflict precedence without modifying scripts or the dashboard:
 
 ```json
 {
   "roles": ["security", "ux", "ui", "code"],
   "maxRounds": 2,
   "worktreeMode": "auto",
-  "conflictPrecedence": ["constitution", "security", "spec", "code", "ux", "ui"]
+  "deliveryMode": "local",
+  "conflictPrecedence": ["constitution", "security", "spec", "code", "ux", "ui"],
+  "checks": {
+    "lint": "ruff check .",
+    "typecheck": "mypy .",
+    "test": "python -m unittest discover -s tests -v"
+  },
+  "protectedPaths": [".github/workflows/", "migrations/"],
+  "profiles": {
+    "feature": { "roles": ["security", "ux", "ui", "code"], "maxRounds": 2 },
+    "bugfix": { "roles": ["security", "code", "qa"], "maxRounds": 2 },
+    "refactor": { "roles": ["code", "security"], "maxRounds": 2 },
+    "quick": { "roles": ["code", "security"], "maxRounds": 1 }
+  }
 }
 ```
 
-- `roles`: Non-empty list of reviewer role keys (`review-<role>.md`). Defaults to `["security", "ux", "ui", "code"]`.
-- `maxRounds`: Positive integer maximum review rounds before `needs-human`. Defaults to `2`.
-- `worktreeMode`: `"auto"` (use worktree when another job is active), `"always"` (always isolate jobs in `../wt-<job-id>`), or `"never"`. Defaults to `"auto"`.
+- `roles`: Default reviewer role keys (`review-<role>.md`). Built-in playbooks exist for `security`, `ux`, `ui`, `code`, `qa`, `perf`, `data`, and `devops`.
+- `maxRounds`: Default maximum review rounds before `needs-human`. Defaults to `2`.
+- `worktreeMode`: `"auto"` (worktree when another job is active), `"always"` (always isolate in `../wt-<job-id>`), or `"never"`. Defaults to `"auto"`.
+- `deliveryMode`: `"local"` (`git merge --no-ff` into default branch) or `"pr"` (push branch + open Pull Request with `pr-body.md`). Defaults to `"local"`.
 - `conflictPrecedence`: Resolution priority when reviewers give contradictory feedback during rework.
+- `checks`: Named deterministic verification commands run by `scripts/run_checks.py` and enforced before `merging` / `pr-open`.
+- `protectedPaths`: Directory prefixes (ending with `/`) or glob patterns that trigger a guardrail escalation when modified.
+- `profiles`: Per-track overrides (`feature`, `bugfix`, `refactor`, `quick`) for `roles` and `maxRounds`.
 
 ## Valid Enum Values
 
 | Field | Allowed Values |
 |---|---|
-| `stage` | `specifying`, `clarifying`, `planning`, `tasks`, `analyzing`, `implementing`, `review`, `rework`, `approving`, `merging`, `merged`, `needs-human` |
-| `sddPhase` | `specify`, `clarify`, `plan`, `checklist`, `tasks`, `analyze`, `implement` |
+| `jobType` | `feature`, `bugfix`, `refactor`, `quick` |
+| `deliveryMode` | `local`, `pr` |
+| `stage` | `specifying`, `clarifying`, `planning`, `tasks`, `analyzing`, `implementing`, `review`, `rework`, `approving`, `pr-open`, `merging`, `merged`, `needs-human`, `cancelled` |
+| `sddPhase` | `specify`, `clarify`, `plan`, `checklist`, `tasks`, `analyze`, `implement`, `reproduce`, `rca`, `characterize` |
 | `reviews.<role>` | `pending`, `PASS`, `CHANGES` |
 | `decision` | `pending`, `APPROVE`, `ESCALATE` |
+| `checksStatus` | `pending`, `PASS`, `FAIL` |
+| `prStatus` | `open`, `ci-running`, `ci-passed`, `ci-failed`, `merged`, `closed` |
 
 ## Allowed Transitions (Enforced by `scripts/board.py`)
 
-1. `specifying` -> `clarifying` -> `planning` -> `tasks` -> `analyzing` -> `implementing` -> `review`
-2. `review` -> `approving` *(programmatically blocked unless `validate_round.py` confirms all configured roles = `PASS`)*
-3. `review` -> `rework` *(when >= 1 verdict = `CHANGES` and `round < maxRounds`, unless `--override`)*
-4. `review` -> `needs-human` *(when >= 1 verdict = `CHANGES` and `round >= maxRounds`)*
-5. `rework` -> `review` *(via `board.py start-round`: increments `round`, resets `reviews` to `pending`, appends `roundHistory`)*
-6. `approving` -> `merging` *(programmatically blocked unless `decision.md` passes `--validate-decision` with `APPROVE`, unless `--override`)*
-7. `approving` -> `needs-human` *(when `decision.md` starts with `ESCALATE`)*
-8. `merging` -> `merged` *(only after Git confirms merge commit on `<DEFAULT_BRANCH>`)*
-9. Any active stage -> `needs-human` *(unsafe Git state, unrecoverable blocker, or merge conflict)*
-10. `needs-human` -> `merging` -> `merged` *(via `approve <job-id>` after explicit human risk confirmation + `--override`)*
-11. `needs-human` -> `rework` *(via `rework <job-id> <note>`)*
+1. **Feature track (strict)**: `specifying` -> `clarifying` -> `planning` -> `tasks` -> `analyzing` -> `implementing` -> `review`
+2. **Lightweight tracks (`bugfix`, `refactor`, `quick`)**: Also allow `specifying` -> `planning` | `implementing`, `planning` -> `implementing`, `tasks` -> `implementing`
+3. **`start-round` guard**: Permitted only from `implementing`, `rework`, `review`, or `needs-human` (unless `--override`)
+4. `review` -> `approving` *(programmatically blocked unless `validate_round.py --check-freshness` confirms all profile roles = `PASS`)*
+5. `review` -> `rework` *(when >= 1 verdict = `CHANGES` and `round < maxRounds`, unless `--override`)*
+6. `review` -> `needs-human` *(when >= 1 verdict = `CHANGES` and `round >= maxRounds`)*
+7. `rework` -> `review` *(via `board.py start-round`: increments `round`, resets `reviews` to `pending`, appends `roundHistory`)*
+8. `approving` -> `merging` | `pr-open` *(programmatically blocked unless `decision.md` passes `--validate-decision --check-freshness` with `APPROVE` AND `checks.json`, if present, has `ok: true`)*
+9. `approving` -> `needs-human` *(when `decision.md` starts with `ESCALATE`)*
+10. `pr-open` -> `merged` | `rework` | `needs-human` | `cancelled`
+11. `merging` -> `merged` *(only after Git confirms merge commit on `<DEFAULT_BRANCH>`)*
+12. Any non-terminal stage -> `needs-human` | `cancelled`
+13. `needs-human` -> `merging` | `pr-open` | `rework` | active stages | `cancelled`
 
 ## Terminal States
 
-- `merged` — Feature safely merged to default branch; all artifacts preserved; backlog checkbox marked `[x]` via `board.py complete-backlog` if sourced from `factory/backlog.md`.
-- `needs-human` — Automation paused awaiting explicit human action (`approve <job-id>` or `rework <job-id> <note>`).
+- `merged` — Change safely merged to default branch; all artifacts preserved; backlog checkbox marked `[x]` via `board.py complete-backlog` if sourced from `factory/backlog.md`.
+- `cancelled` — Job intentionally cancelled via `board.py cancel-job`; audit trail preserved.
+- `needs-human` — Automation paused awaiting explicit human action (`approve`, `rework`, or `cancel`).
 
 ## Interrupted Job Recovery (`scripts/board.py recover`)
 
-`scripts/board.py recover --target .` deterministically inspects on-disk artifacts and Git state to report the true checkpoint:
-- `specs/<id>/spec.md` populated with `[NEEDS CLARIFICATION]` -> `specifying_complete` (`clarifying`)
-- `specs/<id>/spec.md` populated with zero `[NEEDS CLARIFICATION]` -> `clarifying_complete` (`planning`)
+`scripts/board.py recover --target .` transparently inspects `worktreePath` (if active on disk) or primary repo root to pinpoint the true checkpoint:
+- `specs/<id>/spec.md` with `[NEEDS CLARIFICATION]` -> `specifying_complete` (`clarifying`)
+- `specs/<id>/spec.md` with zero `[NEEDS CLARIFICATION]` -> `clarifying_complete` (`planning`)
+- `factory/jobs/<id>/rca.md` (for `bugfix`) -> `rca_complete` (`implementing`)
 - `specs/<id>/plan.md` non-empty -> `planning_complete` (`tasks`)
 - `specs/<id>/tasks.md` populated -> `tasks_complete` (`analyzing`)
 - `factory/jobs/<id>/build.md` populated -> `implementing_complete` (`review`)
 - `validate_round.py` returns `complete: true` -> `review_round_<N>_complete` (`approving` / `rework` / `needs-human`)
-- `validate_round.py --validate-decision` returns `valid: true` -> `approving_complete_<decision>` (`merging` / `needs-human`)
+- `validate_round.py --validate-decision` returns `valid: true` -> `approving_complete_<decision>` (`merging` / `pr-open` / `needs-human`)
 - `git merge-base --is-ancestor factory/<id> <DEFAULT_BRANCH>` with `decision.md` -> `merged`

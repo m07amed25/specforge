@@ -1,8 +1,8 @@
 ---
 name: "factory"
-description: "SpecForge — Cross-Agent Spec Kit Visual Software Factory orchestrator (thin Claude Code wrapper delegating to canonical skills/factory/SKILL.md)."
-argument-hint: "<feature description> | next | approve <job-id> | rework <job-id> <note> | status"
-compatibility: "Requires Git, Python 3, and GitHub Spec Kit (.specify/ initialized in the target repository)"
+description: "SpecForge — Cross-Agent Full-SDLC Spec Kit Visual Software Factory orchestrator (thin Claude Code wrapper delegating to canonical skills/factory/SKILL.md)."
+argument-hint: "<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> | resume <id> | onboard | doctor | release | status"
+compatibility: "Requires Git, Python 3, and GitHub Spec Kit (.specify/ initialized in the target repository for full SDD features)"
 user-invocable: true
 disable-model-invocation: false
 ---
@@ -18,11 +18,12 @@ This skill is a thin Claude Code entry point that delegates directly to the cano
    - `.agents/skills/factory/SKILL.md`
    - `~/.agents/skills/factory/SKILL.md`
    - `.specify/extensions/factory/skills/factory/SKILL.md`
-2. Read that `SKILL.md` in full and execute its exact workflow for `$ARGUMENTS`, using the scripts in `<SKILL_DIR>/scripts/` (`init_factory.py`, `board.py`, `validate_round.py`) and the role playbooks in `<SKILL_DIR>/references/roles/` (or local `.claude/agents/*.md` subagents when invoking Claude Code's `Agent` + `SendMessage` tools).
+2. Read that `SKILL.md` in full and execute its exact workflow for `$ARGUMENTS`, using the scripts in `<SKILL_DIR>/scripts/` (`init_factory.py`, `board.py`, `validate_round.py`, `run_checks.py`, `serve_dashboard.py`) and the role playbooks in `<SKILL_DIR>/references/roles/` (or local `.claude/agents/*.md` subagents when invoking Claude Code's `Agent` + `SendMessage` tools).
 3. Strictly enforce every invariant defined in `skills/factory/SKILL.md`:
-   - Sole board writer via `scripts/board.py` (atomic UTF-8 no-BOM writes, state-machine guards)
-   - Native GitHub Spec Kit commands only (auto-detected from `.specify/integration.json`)
+   - Sole board writer via `scripts/board.py` (atomic UTF-8 no-BOM writes, state-machine guards, worktree resolution)
+   - Native GitHub Spec Kit commands for feature tracks; root-cause-first `rca.md` for bugfix tracks; behavior-preserving characterization for refactor tracks
    - Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier via `scripts/board.py record-round --check-freshness`
-   - Bounded rework (`config.maxRounds`, default 2) with reviewer conflict precedence
-   - Independent check execution by `approver` + `validate_round.py --validate-decision`
-   - Clean Git commit & worktree isolation policy
+   - Deterministic verification checks, secret scanner, protected-path guardrail, and merge dry-run via `scripts/run_checks.py`
+   - Bounded rework with reviewer conflict precedence and institutional memory in `factory/lessons.md`
+   - Independent check execution by `approver` + `validate_round.py --validate-decision --check-freshness`
+   - Clean Git branch/worktree/merge or Pull Request (`deliveryMode: "pr"`) delivery safety

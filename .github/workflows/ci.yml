@@ -31,5 +31,5 @@ jobs:
       - name: Run repository integrity checks
         run: python skills/factory/scripts/check_integrity.py --root .
 
-      - name: Verify init_factory check-only
-        run: python skills/factory/scripts/init_factory.py --target . --check-only
+      - name: Verify init_factory check-only and doctor
+        run: python skills/factory/scripts/init_factory.py --target . --check-only --doctor

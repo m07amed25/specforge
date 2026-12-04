@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify SpecForge repository integrity, template sync, role contracts, and dashboard JS syntax.
+"""Verify SpecForge repository integrity, template sync, role contracts, scripts, and dashboard JS syntax.
 
 Zero external dependencies (Python 3 stdlib; uses `node --check` if Node.js is available).
 Exit code 0 if all checks pass, 1 otherwise.
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import py_compile
 import re
 import shutil
 import subprocess
@@ -18,11 +19,16 @@ from pathlib import Path
 
 REQUIRED_ROLES = [
     "spec-coordinator.md",
+    "bug-investigator.md",
     "builder.md",
     "reviewer-security.md",
     "reviewer-ux.md",
     "reviewer-ui.md",
     "reviewer-code.md",
+    "reviewer-qa.md",
+    "reviewer-perf.md",
+    "reviewer-data.md",
+    "reviewer-devops.md",
     "approver.md",
 ]
 
@@ -31,6 +37,19 @@ REVIEWER_ROLES = [
     "reviewer-ux.md",
     "reviewer-ui.md",
     "reviewer-code.md",
+    "reviewer-qa.md",
+    "reviewer-perf.md",
+    "reviewer-data.md",
+    "reviewer-devops.md",
+]
+
+REQUIRED_SCRIPTS = [
+    "init_factory.py",
+    "board.py",
+    "validate_round.py",
+    "run_checks.py",
+    "serve_dashboard.py",
+    "check_integrity.py",
 ]
 
 
@@ -105,6 +124,20 @@ def check_board_json(root: Path, failures: list[str], checks: list[str]) -> None
             checks.append(f"board:{rel}")
 
 
+def check_scripts(root: Path, failures: list[str], checks: list[str]) -> None:
+    scripts_dir = root / "skills" / "factory" / "scripts"
+    for fname in REQUIRED_SCRIPTS:
+        p = scripts_dir / fname
+        if not p.is_file():
+            failures.append(f"Missing factory script: {p}")
+            continue
+        try:
+            py_compile.compile(str(p), doraise=True)
+            checks.append(f"script:{fname}")
+        except py_compile.PyCompileError as exc:
+            failures.append(f"Syntax error in {fname}: {exc}")
+
+
 def check_roles_and_portable_assets(root: Path, failures: list[str], checks: list[str]) -> None:
     roles_dir = root / "skills" / "factory" / "references" / "roles"
     for fname in REQUIRED_ROLES:
@@ -125,7 +158,7 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
                 failures.append("Missing APPROVE/ESCALATE contract in approver.md")
         checks.append(f"role:{fname}")
 
-    for rel in ("skills/factory/assets/README.md", "skills/factory/assets/constitution.md"):
+    for rel in ("skills/factory/assets/README.md", "skills/factory/assets/constitution.md", "skills/factory/assets/lessons.md"):
         p = root / rel
         if not p.is_file():
             failures.append(f"Missing portable asset: {rel}")
@@ -156,9 +189,11 @@ def main() -> int:
 
     check_file_sync(root, "factory/dashboard.html", "skills/factory/assets/dashboard.html", failures, checks)
     check_file_sync(root, "factory/README.md", "skills/factory/assets/README.md", failures, checks)
+    check_file_sync(root, "factory/lessons.md", "skills/factory/assets/lessons.md", failures, checks)
     check_file_sync(root, ".specify/memory/constitution.md", "skills/factory/assets/constitution.md", failures, checks)
     check_dashboard_js(root, failures, checks)
     check_board_json(root, failures, checks)
+    check_scripts(root, failures, checks)
     check_roles_and_portable_assets(root, failures, checks)
 
     report = {"ok": len(failures) == 0, "checksPassed": len(checks), "checks": checks, "failures": failures}

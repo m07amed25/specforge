@@ -215,6 +215,111 @@ class TestValidateRound(unittest.TestCase):
             report2 = json.loads(proc2.stdout)
             self.assertFalse(report2["valid"])
 
+    def test_rejects_final_verdict_section_missing_verdict_token(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            round_dir = root / "factory" / "jobs" / "001-demo" / "round-1"
+            write_valid_review(round_dir / "review-security.md", "PASS")
+            write_valid_review(round_dir / "review-ux.md", "PASS")
+            write_valid_review(round_dir / "review-ui.md", "PASS")
+            write_valid_review(round_dir / "review-code.md", "PASS")
+            code_path = round_dir / "review-code.md"
+            text = code_path.read_text(encoding="utf-8").replace(
+                "VERDICT: PASS — Verified against specification and diff.",
+                "Looks fine to me.",
+            )
+            code_path.write_text(text, encoding="utf-8")
+
+            proc = run_cmd(
+                [sys.executable, str(VALIDATE_SCRIPT), "--job", "001-demo", "--round", "1", "--target", str(root)],
+                root,
+            )
+            self.assertEqual(proc.returncode, 2)
+            report = json.loads(proc.stdout)
+            self.assertFalse(report["complete"])
+            self.assertEqual(report["invalid"][0]["role"], "code")
+
+    def test_check_freshness_uses_feature_branch_and_worktree_and_decision_freshness(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_cmd(["git", "init", "-b", "main"], root)
+            run_cmd(["git", "config", "user.name", "Test"], root)
+            run_cmd(["git", "config", "user.email", "test@example.com"], root)
+            (root / "app.py").write_text("v1\n", encoding="utf-8")
+            run_cmd(["git", "add", "app.py"], root)
+            run_cmd(["git", "commit", "-m", "v1"], root)
+
+            # Create feature branch in a separate worktree while primary root stays on main
+            wt = root.parent / (root.name + "-wt-001")
+            try:
+                res = run_cmd(["git", "worktree", "add", str(wt), "-b", "factory/001-wt", "main"], root)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                (wt / "app.py").write_text("v2\n", encoding="utf-8")
+                run_cmd(["git", "add", "app.py"], wt)
+                run_cmd(["git", "commit", "-m", "v2 on feature branch"], wt)
+
+                # Write reviews inside the worktree and backdate code review relative to branch commit
+                round_dir = wt / "factory" / "jobs" / "001-wt" / "round-1"
+                for role in ("security", "code"):
+                    write_valid_review(round_dir / f"review-{role}.md", "PASS")
+                old_ts = time.time() - 3600
+                os.utime(round_dir / "review-code.md", (old_ts, old_ts))
+
+                proc = run_cmd(
+                    [
+                        sys.executable,
+                        str(VALIDATE_SCRIPT),
+                        "--job",
+                        "001-wt",
+                        "--round",
+                        "1",
+                        "--target",
+                        str(root),
+                        "--worktree-path",
+                        str(wt),
+                        "--branch",
+                        "factory/001-wt",
+                        "--roles",
+                        "security,code",
+                        "--check-freshness",
+                    ],
+                    root,
+                )
+                self.assertEqual(proc.returncode, 2, proc.stdout + proc.stderr)
+                report = json.loads(proc.stdout)
+                self.assertIn("code", report["stale"])
+
+                # Also verify stale decision.md fails --validate-decision --check-freshness
+                dec_path = wt / "factory" / "jobs" / "001-wt" / "decision.md"
+                dec_path.write_text(
+                    "APPROVE\n\n## Rationale\nOK\n\n## Verification Evidence\n- OK\n\n## Recommended Next Action\nMerge.\n",
+                    encoding="utf-8",
+                )
+                os.utime(dec_path, (old_ts, old_ts))
+                proc_dec = run_cmd(
+                    [
+                        sys.executable,
+                        str(VALIDATE_SCRIPT),
+                        "--job",
+                        "001-wt",
+                        "--target",
+                        str(root),
+                        "--worktree-path",
+                        str(wt),
+                        "--branch",
+                        "factory/001-wt",
+                        "--validate-decision",
+                        "--check-freshness",
+                    ],
+                    root,
+                )
+                self.assertEqual(proc_dec.returncode, 2, proc_dec.stdout + proc_dec.stderr)
+                dec_report = json.loads(proc_dec.stdout)
+                self.assertFalse(dec_report["valid"])
+                self.assertTrue(dec_report["stale"])
+            finally:
+                run_cmd(["git", "worktree", "remove", "--force", str(wt)], root)
+
 
 if __name__ == "__main__":
     unittest.main()

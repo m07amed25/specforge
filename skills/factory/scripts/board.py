@@ -4,11 +4,12 @@
 Zero external dependencies (Python 3 standard library only).
 Enforces:
   - Atomic UTF-8 (no BOM) writes via factory/board.json.tmp -> JSON validation -> os.replace
-  - State machine transition guards
-  - Programmatic WAIT FOR ALL review barrier & decision gate enforcement
+  - State machine transition guards (including worktree-aware gates and check gates)
+  - Programmatic WAIT FOR ALL review barrier, decision gate, and checks.json verification
+  - Multi-track job profiles (feature, bugfix, refactor, quick), PR tracking, cancellation & changelog
   - Collision-free job ID allocation
   - On-disk checkpoint recovery & task/git metrics updates
-  - Safe backlog checkbox completion only after stage == 'merged'
+  - Safe backlog management and checkbox completion only after stage == 'merged'
 """
 
 from __future__ import annotations
@@ -17,13 +18,17 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from init_factory import load_factory_config, run_git  # noqa: E402
+from init_factory import (  # noqa: E402
+    detect_git_info,
+    load_factory_config,
+    resolve_job_profile,
+    run_git,
+)
 from validate_round import inspect_decision, inspect_round  # noqa: E402
 
 VALID_STAGES = {
@@ -36,9 +41,11 @@ VALID_STAGES = {
     "review",
     "rework",
     "approving",
+    "pr-open",
     "merging",
     "merged",
     "needs-human",
+    "cancelled",
 }
 
 VALID_SDD_PHASES = {
@@ -49,24 +56,53 @@ VALID_SDD_PHASES = {
     "tasks",
     "analyze",
     "implement",
+    "reproduce",
+    "rca",
+    "characterize",
 }
 
 VALID_DECISIONS = {"pending", "APPROVE", "ESCALATE"}
+VALID_JOB_TYPES = {"feature", "bugfix", "refactor", "quick"}
+VALID_DELIVERY_MODES = {"local", "pr"}
+VALID_PR_STATUSES = {"open", "ci-running", "ci-passed", "ci-failed", "merged", "closed"}
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
-    "specifying": {"clarifying", "needs-human"},
-    "clarifying": {"planning", "needs-human"},
-    "planning": {"tasks", "needs-human"},
-    "tasks": {"analyzing", "needs-human"},
-    "analyzing": {"implementing", "needs-human"},
-    "implementing": {"review", "needs-human"},
-    "review": {"approving", "rework", "needs-human"},
-    "rework": {"review", "needs-human"},
-    "approving": {"merging", "needs-human"},
-    "merging": {"merged", "needs-human"},
+    "specifying": {"clarifying", "needs-human", "cancelled"},
+    "clarifying": {"planning", "needs-human", "cancelled"},
+    "planning": {"tasks", "needs-human", "cancelled"},
+    "tasks": {"analyzing", "needs-human", "cancelled"},
+    "analyzing": {"implementing", "needs-human", "cancelled"},
+    "implementing": {"review", "needs-human", "cancelled"},
+    "review": {"approving", "rework", "needs-human", "cancelled"},
+    "rework": {"review", "needs-human", "cancelled"},
+    "approving": {"merging", "pr-open", "needs-human", "cancelled"},
+    "pr-open": {"merged", "rework", "needs-human", "cancelled"},
+    "merging": {"merged", "needs-human", "cancelled"},
     "merged": set(),
-    "needs-human": {"merging", "rework", "specifying", "clarifying", "planning", "tasks", "analyzing", "implementing", "review"},
+    "cancelled": set(),
+    "needs-human": {
+        "merging",
+        "pr-open",
+        "rework",
+        "specifying",
+        "clarifying",
+        "planning",
+        "tasks",
+        "analyzing",
+        "implementing",
+        "review",
+        "cancelled",
+    },
 }
+
+# Lightweight tracks (bugfix, refactor, quick) may advance directly to planning or implementing
+LIGHTWEIGHT_EXTRA_TRANSITIONS: dict[str, set[str]] = {
+    "specifying": {"planning", "implementing"},
+    "planning": {"implementing"},
+    "tasks": {"implementing"},
+}
+
+START_ROUND_ALLOWED_STAGES = {"implementing", "rework", "review", "needs-human"}
 
 
 def utc_now() -> str:
@@ -85,7 +121,6 @@ def load_board(target: Path) -> tuple[Path, dict]:
 
 def save_board_atomic(board_path: Path, data: dict) -> None:
     payload = json.dumps(data, indent=2) + "\n"
-    # Validate round-trip JSON before replacing canonical file
     parsed = json.loads(payload)
     if not isinstance(parsed, dict) or not isinstance(parsed.get("jobs"), list):
         raise ValueError("Refusing to write malformed board payload")
@@ -101,6 +136,47 @@ def find_job(board: dict, job_id: str) -> dict:
         if job.get("id") == job_id:
             return job
     raise KeyError(f"Job '{job_id}' not found in board.json")
+
+
+def resolve_job_root(target: Path, job: dict) -> Path:
+    """Resolve active worktree directory for a job if present on disk, else primary repo root."""
+    wt_raw = job.get("worktreePath")
+    if wt_raw:
+        wt = Path(wt_raw)
+        if not wt.is_absolute():
+            wt = (target / wt).resolve()
+        if wt.is_dir():
+            return wt
+    return target
+
+
+def _resolve_job_profile_settings(job: dict, config: dict) -> tuple[list[str], int]:
+    profile = resolve_job_profile(config, job.get("jobType", "feature"))
+    roles = profile["roles"]
+    max_rounds = profile["maxRounds"]
+    return roles, max_rounds
+
+
+def _allowed_next_stages(job: dict, current: str) -> set[str]:
+    allowed = set(ALLOWED_TRANSITIONS.get(current, set()))
+    if job.get("jobType", "feature") in ("bugfix", "refactor", "quick"):
+        allowed |= LIGHTWEIGHT_EXTRA_TRANSITIONS.get(current, set())
+    return allowed
+
+
+def _load_checks_report(target: Path, job: dict) -> dict | None:
+    job_id = job["id"]
+    job_root = resolve_job_root(target, job)
+    for base in (job_root, target):
+        p = base / "factory" / "jobs" / job_id / "checks.json"
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8-sig"))
+                if isinstance(data, dict):
+                    return {"path": str(p), "data": data}
+            except (OSError, json.JSONDecodeError) as exc:
+                return {"path": str(p), "data": {"ok": False, "error": f"Malformed checks.json: {exc}"}}
+    return None
 
 
 def slugify(title: str, max_words: int = 4) -> str:
@@ -156,25 +232,45 @@ def cmd_allocate_id(args: argparse.Namespace) -> int:
 
 def cmd_create_job(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
+    job_type = (args.type or "feature").strip().lower()
+    if job_type not in VALID_JOB_TYPES:
+        print(json.dumps({"ok": False, "error": f"Invalid job type: {job_type}"}), file=sys.stderr)
+        return 1
+
     board_path, board = load_board(target)
     if any(j.get("id") == args.id for j in board["jobs"]):
         print(json.dumps({"ok": False, "error": f"Job '{args.id}' already exists"}), file=sys.stderr)
         return 1
 
     config = load_factory_config(target)
+    delivery_mode = (args.delivery_mode or config.get("deliveryMode") or "local").strip().lower()
+    if delivery_mode not in VALID_DELIVERY_MODES:
+        print(json.dumps({"ok": False, "error": f"Invalid delivery mode: {delivery_mode}"}), file=sys.stderr)
+        return 1
+
+    profile = resolve_job_profile(config, job_type)
     now = utc_now()
-    pending_reviews = {role: "pending" for role in config["roles"]}
+    pending_reviews = {role: "pending" for role in profile["roles"]}
+    initial_sdd_phase = "reproduce" if job_type == "bugfix" else ("characterize" if job_type == "refactor" else "specify")
+
     job = {
         "id": args.id,
         "title": args.title,
+        "jobType": job_type,
         "branch": f"factory/{args.id}",
         "specDir": f"specs/{args.id}",
         "builderName": f"builder-{args.id}",
         "backlogItem": args.backlog_item or None,
+        "issueRef": args.issue or None,
         "worktreePath": args.worktree_path or None,
+        "deliveryMode": delivery_mode,
+        "prUrl": None,
+        "prStatus": None,
+        "checksStatus": "pending",
         "stage": "specifying",
-        "sddPhase": "specify",
+        "sddPhase": initial_sdd_phase,
         "round": 0,
+        "maxRounds": profile["maxRounds"],
         "reviews": pending_reviews,
         "roundHistory": [],
         "decision": "pending",
@@ -222,14 +318,18 @@ def cmd_transition(args: argparse.Namespace) -> int:
     current = job["stage"]
     target_stage = args.stage
     config = load_factory_config(target)
+    roles, max_rounds = _resolve_job_profile_settings(job, config)
+    wt_path = job.get("worktreePath")
+    branch = job.get("branch", f"factory/{args.job}")
 
-    if current != target_stage and target_stage not in ALLOWED_TRANSITIONS.get(current, set()):
+    allowed_next = _allowed_next_stages(job, current)
+    if current != target_stage and target_stage not in allowed_next:
         print(
             json.dumps(
                 {
                     "ok": False,
                     "error": f"Illegal transition: {current} -> {target_stage}",
-                    "allowed": sorted(ALLOWED_TRANSITIONS.get(current, set())),
+                    "allowed": sorted(allowed_next),
                 }
             ),
             file=sys.stderr,
@@ -241,15 +341,27 @@ def cmd_transition(args: argparse.Namespace) -> int:
         if current == "review" and target_stage == "approving":
             round_num = int(job.get("round") or 0)
             if round_num < 1:
-                print(json.dumps({"ok": False, "error": "Cannot enter approving before a review round completes"}), file=sys.stderr)
+                print(
+                    json.dumps({"ok": False, "error": "Cannot enter approving before a review round completes"}),
+                    file=sys.stderr,
+                )
                 return 2
-            report = inspect_round(target, args.job, round_num)
+            report = inspect_round(
+                target,
+                args.job,
+                round_num,
+                check_freshness=True,
+                worktree_path=wt_path,
+                branch=branch,
+                roles_override=roles,
+                max_rounds_override=max_rounds,
+            )
             if not report["allPass"]:
                 print(
                     json.dumps(
                         {
                             "ok": False,
-                            "error": "WAIT FOR ALL gate failed: not all reviewers returned valid PASS",
+                            "error": "WAIT FOR ALL gate failed: not all reviewers returned valid, fresh PASS",
                             "validation": report,
                         }
                     ),
@@ -259,32 +371,54 @@ def cmd_transition(args: argparse.Namespace) -> int:
 
         if current == "review" and target_stage == "rework":
             round_num = int(job.get("round") or 0)
-            if round_num >= config["maxRounds"]:
+            if round_num >= max_rounds:
                 print(
                     json.dumps(
                         {
                             "ok": False,
-                            "error": f"Bounded rework limit ({config['maxRounds']} rounds) reached; escalate to needs-human or pass --override",
+                            "error": f"Bounded rework limit ({max_rounds} rounds) reached; escalate to needs-human or pass --override",
                         }
                     ),
                     file=sys.stderr,
                 )
                 return 2
 
-        if current == "approving" and target_stage == "merging":
-            dec = inspect_decision(target, args.job)
+        if current == "approving" and target_stage in ("merging", "pr-open"):
+            dec = inspect_decision(
+                target,
+                args.job,
+                check_freshness=True,
+                worktree_path=wt_path,
+                branch=branch,
+            )
             if not dec["valid"] or dec["decision"] != "APPROVE":
                 print(
                     json.dumps(
                         {
                             "ok": False,
-                            "error": "Approval gate failed: decision.md must be valid and start with APPROVE",
+                            "error": "Approval gate failed: decision.md must be valid, fresh, and start with APPROVE",
                             "decisionValidation": dec,
                         }
                     ),
                     file=sys.stderr,
                 )
                 return 2
+
+            checks_info = _load_checks_report(target, job)
+            if checks_info is not None:
+                if checks_info["data"].get("ok") is not True:
+                    print(
+                        json.dumps(
+                            {
+                                "ok": False,
+                                "error": "Programmatic checks gate failed: checks.json reports failing checks or guardrail violations",
+                                "checks": checks_info["data"],
+                            }
+                        ),
+                        file=sys.stderr,
+                    )
+                    return 2
+                job["checksStatus"] = "PASS"
 
     now = utc_now()
     job["stage"] = target_stage
@@ -314,10 +448,25 @@ def cmd_start_round(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     board_path, board = load_board(target)
     job = find_job(board, args.job)
+
+    current_stage = job.get("stage", "")
+    if not args.override and current_stage not in START_ROUND_ALLOWED_STAGES:
+        print(
+            json.dumps(
+                {
+                    "ok": False,
+                    "error": f"Cannot start review round from stage '{current_stage}' (must be in {sorted(START_ROUND_ALLOWED_STAGES)})",
+                }
+            ),
+            file=sys.stderr,
+        )
+        return 2
+
     config = load_factory_config(target)
+    roles, _ = _resolve_job_profile_settings(job, config)
 
     next_round = args.round if args.round else int(job.get("round") or 0) + 1
-    pending = {role: "pending" for role in config["roles"]}
+    pending = {role: "pending" for role in roles}
     now = utc_now()
 
     job["stage"] = "review"
@@ -331,7 +480,8 @@ def cmd_start_round(args: argparse.Namespace) -> int:
     else:
         history.append({"round": next_round, "reviews": dict(pending), "completedAt": None})
 
-    round_dir = target / "factory" / "jobs" / args.job / f"round-{next_round}"
+    job_root = resolve_job_root(target, job)
+    round_dir = job_root / "factory" / "jobs" / args.job / f"round-{next_round}"
     round_dir.mkdir(parents=True, exist_ok=True)
 
     _append_stage_history(job, "review", now)
@@ -343,13 +493,25 @@ def cmd_start_round(args: argparse.Namespace) -> int:
 
 def cmd_record_round(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
-    report = inspect_round(target, args.job, args.round, check_freshness=args.check_freshness)
+    board_path, board = load_board(target)
+    job = find_job(board, args.job)
+    config = load_factory_config(target)
+    roles, max_rounds = _resolve_job_profile_settings(job, config)
+
+    report = inspect_round(
+        target,
+        args.job,
+        args.round,
+        check_freshness=args.check_freshness,
+        worktree_path=job.get("worktreePath"),
+        branch=job.get("branch", f"factory/{args.job}"),
+        roles_override=roles,
+        max_rounds_override=max_rounds,
+    )
     if not report["complete"]:
         print(json.dumps({"ok": False, "error": "Review round incomplete or invalid", "validation": report}), file=sys.stderr)
         return 2
 
-    board_path, board = load_board(target)
-    job = find_job(board, args.job)
     now = utc_now()
     job["round"] = args.round
     job["reviews"] = dict(report["verdicts"])
@@ -374,7 +536,7 @@ def cmd_update_metrics(args: argparse.Namespace) -> int:
     job = find_job(board, args.job)
 
     branch = job.get("branch", f"factory/{args.job}")
-    base = args.base_branch or "main"
+    base = args.base_branch or detect_git_info(target).get("defaultBranch") or "main"
 
     commits = 0
     rc, count_out = run_git(target, "rev-list", "--count", f"{base}..{branch}")
@@ -388,7 +550,12 @@ def cmd_update_metrics(args: argparse.Namespace) -> int:
 
     tasks_total = 0
     tasks_done = 0
-    tasks_file = target / job.get("specDir", f"specs/{args.job}") / "tasks.md"
+    job_root = resolve_job_root(target, job)
+    spec_rel = job.get("specDir", f"specs/{args.job}")
+    tasks_file = job_root / spec_rel / "tasks.md"
+    if not tasks_file.is_file() and job_root != target:
+        tasks_file = target / spec_rel / "tasks.md"
+
     if tasks_file.is_file():
         for line in tasks_file.read_text(encoding="utf-8-sig").splitlines():
             m = re.match(r"^\s*[-*]\s+\[([ xX])\]\s+", line)
@@ -397,6 +564,10 @@ def cmd_update_metrics(args: argparse.Namespace) -> int:
                 if m.group(1).lower() == "x":
                     tasks_done += 1
 
+    checks_info = _load_checks_report(target, job)
+    if checks_info is not None:
+        job["checksStatus"] = "PASS" if checks_info["data"].get("ok") is True else "FAIL"
+
     metrics = job.setdefault("metrics", {})
     metrics["commits"] = commits
     metrics["filesChanged"] = files_changed
@@ -404,7 +575,7 @@ def cmd_update_metrics(args: argparse.Namespace) -> int:
     metrics["tasksDone"] = tasks_done
     job["updatedAt"] = utc_now()
     save_board_atomic(board_path, board)
-    print(json.dumps({"ok": True, "metrics": metrics}, indent=2))
+    print(json.dumps({"ok": True, "baseBranch": base, "metrics": metrics}, indent=2))
     return 0
 
 
@@ -448,11 +619,151 @@ def cmd_complete_backlog(args: argparse.Namespace) -> int:
     return 0
 
 
-def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None) -> dict:
+def cmd_add_backlog(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    backlog_path = target / "factory" / "backlog.md"
+    backlog_path.parent.mkdir(parents=True, exist_ok=True)
+
+    prefixes: list[str] = []
+    if args.type and args.type.strip().lower() != "feature":
+        t = args.type.strip().lower()
+        if t not in VALID_JOB_TYPES:
+            print(json.dumps({"ok": False, "error": f"Invalid job type: {t}"}), file=sys.stderr)
+            return 1
+        prefixes.append(f"[{t}]")
+    if args.depends and args.depends.strip():
+        prefixes.append(f"[depends: {args.depends.strip()}]")
+
+    text = " ".join(prefixes + [args.item.strip()])
+    entry_line = f"- [ ] {text}\n"
+
+    existing = backlog_path.read_text(encoding="utf-8-sig") if backlog_path.is_file() else "# Factory Backlog\n\n"
+    if existing and not existing.endswith("\n"):
+        existing += "\n"
+    new_content = existing + entry_line
+
+    tmp = backlog_path.with_name(backlog_path.name + ".tmp")
+    tmp.write_text(new_content, encoding="utf-8")
+    os.replace(tmp, backlog_path)
+    print(json.dumps({"ok": True, "item": text, "backlog": str(backlog_path)}, indent=2))
+    return 0
+
+
+def cmd_cancel_job(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    board_path, board = load_board(target)
+    job = find_job(board, args.job)
+
+    if job.get("stage") == "merged":
+        print(
+            json.dumps({"ok": False, "error": f"Cannot cancel job '{args.job}': already merged"}),
+            file=sys.stderr,
+        )
+        return 2
+
+    now = utc_now()
+    job["stage"] = "cancelled"
+    job["escalationReason"] = args.reason.strip() if args.reason else "Cancelled by user."
+    _append_stage_history(job, "cancelled", now)
+    job["updatedAt"] = now
+    save_board_atomic(board_path, board)
+    print(json.dumps({"ok": True, "job": job}, indent=2))
+    return 0
+
+
+def cmd_record_pr(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    if args.status and args.status not in VALID_PR_STATUSES:
+        print(json.dumps({"ok": False, "error": f"Invalid PR status: {args.status}"}), file=sys.stderr)
+        return 1
+
+    board_path, board = load_board(target)
+    job = find_job(board, args.job)
+    job["deliveryMode"] = "pr"
+    job["prUrl"] = args.url.strip()
+    job["prStatus"] = args.status or "open"
+    job["updatedAt"] = utc_now()
+    save_board_atomic(board_path, board)
+    print(json.dumps({"ok": True, "job": job}, indent=2))
+    return 0
+
+
+def cmd_changelog(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    _, board = load_board(target)
+    since = args.since.strip() if args.since else None
+
+    merged_jobs = [j for j in board["jobs"] if j.get("stage") == "merged"]
+    if since:
+        merged_jobs = [j for j in merged_jobs if str(j.get("updatedAt") or "") >= since]
+
+    groups = {
+        "feature": ("Features", []),
+        "bugfix": ("Bug Fixes", []),
+        "refactor": ("Refactors", []),
+        "quick": ("Quick Changes", []),
+    }
+    for j in merged_jobs:
+        jt = j.get("jobType", "feature")
+        if jt not in groups:
+            jt = "feature"
+        groups[jt][1].append(j)
+
+    lines = [f"## Release Notes ({datetime.now(timezone.utc).strftime('%Y-%m-%d')})", ""]
+    if not merged_jobs:
+        lines.append("_No merged factory jobs found for this range._")
+    else:
+        for key in ("feature", "bugfix", "refactor", "quick"):
+            heading, items = groups[key]
+            if not items:
+                continue
+            lines.append(f"### {heading}")
+            for j in items:
+                suffix_parts = [f"`{j['id']}`"]
+                if j.get("issueRef"):
+                    suffix_parts.append(str(j["issueRef"]))
+                if j.get("prUrl"):
+                    suffix_parts.append(f"[PR]({j['prUrl']})")
+                lines.append(f"- **{j['title']}** ({' · '.join(suffix_parts)})")
+            lines.append("")
+
+    markdown = "\n".join(lines).rstrip() + "\n"
+    written_to = None
+    if args.write:
+        out_path = Path(args.write)
+        if not out_path.is_absolute():
+            out_path = (target / out_path).resolve()
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        existing = out_path.read_text(encoding="utf-8-sig") if out_path.is_file() else "# Changelog\n\n"
+        tmp = out_path.with_name(out_path.name + ".tmp")
+        tmp.write_text(existing.rstrip() + "\n\n" + markdown, encoding="utf-8")
+        os.replace(tmp, out_path)
+        written_to = str(out_path)
+
+    print(
+        json.dumps(
+            {"ok": True, "count": len(merged_jobs), "writtenTo": written_to, "markdown": markdown},
+            indent=2,
+        )
+    )
+    return 0
+
+
+def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None, config: dict) -> dict:
     job_id = job["id"]
-    spec_dir = target / job.get("specDir", f"specs/{job_id}")
-    job_dir = target / "factory" / "jobs" / job_id
+    job_root = resolve_job_root(target, job)
+    spec_rel = job.get("specDir", f"specs/{job_id}")
+    spec_dir = job_root / spec_rel
+    if not spec_dir.is_dir() and job_root != target:
+        spec_dir = target / spec_rel
+
+    job_dir = job_root / "factory" / "jobs" / job_id
+    if not job_dir.is_dir() and job_root != target:
+        job_dir = target / "factory" / "jobs" / job_id
+
     branch = job.get("branch", f"factory/{job_id}")
+    wt_path = job.get("worktreePath")
+    roles, max_rounds = _resolve_job_profile_settings(job, config)
 
     if default_branch:
         rc, _ = run_git(target, "merge-base", "--is-ancestor", branch, default_branch)
@@ -460,14 +771,23 @@ def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None) 
         if rc == 0 and rc_ahead == 0 and ahead == "0" and (job_dir / "decision.md").is_file():
             return {"detectedCheckpoint": "merged", "recommendedNextStage": "merged"}
 
-    dec = inspect_decision(target, job_id)
+    dec = inspect_decision(target, job_id, worktree_path=wt_path, branch=branch)
     if dec["valid"]:
-        next_stage = "merging" if dec["decision"] == "APPROVE" else "needs-human"
+        delivery = job.get("deliveryMode", "local")
+        next_stage = ("pr-open" if delivery == "pr" else "merging") if dec["decision"] == "APPROVE" else "needs-human"
         return {"detectedCheckpoint": f"approving_complete_{dec['decision'].lower()}", "recommendedNextStage": next_stage}
 
     current_round = max(int(job.get("round") or 0), 1)
     if (job_dir / f"round-{current_round}").is_dir():
-        rep = inspect_round(target, job_id, current_round)
+        rep = inspect_round(
+            target,
+            job_id,
+            current_round,
+            worktree_path=wt_path,
+            branch=branch,
+            roles_override=roles,
+            max_rounds_override=max_rounds,
+        )
         if rep["complete"]:
             mapping = {
                 "invoke_approver": "approving",
@@ -488,6 +808,10 @@ def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None) 
     build_file = job_dir / "build.md"
     if build_file.is_file() and build_file.read_text(encoding="utf-8-sig").strip():
         return {"detectedCheckpoint": "implementing_complete", "recommendedNextStage": "review"}
+
+    rca_file = job_dir / "rca.md"
+    if job.get("jobType") == "bugfix" and rca_file.is_file() and rca_file.read_text(encoding="utf-8-sig").strip():
+        return {"detectedCheckpoint": "rca_complete", "recommendedNextStage": "implementing"}
 
     tasks_file = spec_dir / "tasks.md"
     if tasks_file.is_file() and tasks_file.read_text(encoding="utf-8-sig").strip():
@@ -511,23 +835,25 @@ def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None) 
 def cmd_recover(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     _, board = load_board(target)
-    from init_factory import detect_git_info
-
+    config = load_factory_config(target)
     default_branch = detect_git_info(target).get("defaultBranch")
+
     jobs = board["jobs"]
     if args.job:
         jobs = [find_job(board, args.job)]
     else:
-        jobs = [j for j in jobs if j.get("stage") not in ("merged", "needs-human")]
+        jobs = [j for j in jobs if j.get("stage") not in ("merged", "needs-human", "cancelled")]
 
     reports = []
     for job in jobs:
-        cp = _detect_job_checkpoint(target, job, default_branch)
+        cp = _detect_job_checkpoint(target, job, default_branch, config)
         reports.append(
             {
                 "id": job["id"],
+                "jobType": job.get("jobType", "feature"),
                 "boardStage": job.get("stage"),
                 "branch": job.get("branch"),
+                "worktreePath": job.get("worktreePath"),
                 **cp,
             }
         )
@@ -549,8 +875,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--target", default=".")
     p_create.add_argument("--id", required=True)
     p_create.add_argument("--title", required=True)
+    p_create.add_argument("--type", default="feature", choices=sorted(VALID_JOB_TYPES))
     p_create.add_argument("--backlog-item")
+    p_create.add_argument("--issue")
     p_create.add_argument("--worktree-path")
+    p_create.add_argument("--delivery-mode", choices=sorted(VALID_DELIVERY_MODES))
     p_create.set_defaults(func=cmd_create_job)
 
     p_trans = sub.add_parser("transition", help="Validate and apply a stage transition atomically.")
@@ -568,6 +897,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_start.add_argument("--target", default=".")
     p_start.add_argument("--job", required=True)
     p_start.add_argument("--round", type=int)
+    p_start.add_argument("--override", action="store_true", help="Allow starting review outside standard stages.")
     p_start.set_defaults(func=cmd_start_round)
 
     p_rec = sub.add_parser("record-round", help="Validate WAIT FOR ALL barrier and record verdicts.")
@@ -577,7 +907,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--check-freshness", action="store_true")
     p_rec.set_defaults(func=cmd_record_round)
 
-    p_met = sub.add_parser("update-metrics", help="Refresh commit, diff, and tasks.md progress metrics.")
+    p_met = sub.add_parser("update-metrics", help="Refresh commit, diff, checks, and tasks.md progress metrics.")
     p_met.add_argument("--target", default=".")
     p_met.add_argument("--job", required=True)
     p_met.add_argument("--base-branch")
@@ -587,6 +917,32 @@ def build_parser() -> argparse.ArgumentParser:
     p_bl.add_argument("--target", default=".")
     p_bl.add_argument("--job", required=True)
     p_bl.set_defaults(func=cmd_complete_backlog)
+
+    p_add_bl = sub.add_parser("add-backlog", help="Atomically append a new item to factory/backlog.md.")
+    p_add_bl.add_argument("--target", default=".")
+    p_add_bl.add_argument("--item", required=True)
+    p_add_bl.add_argument("--type", default="feature", choices=sorted(VALID_JOB_TYPES))
+    p_add_bl.add_argument("--depends")
+    p_add_bl.set_defaults(func=cmd_add_backlog)
+
+    p_cancel = sub.add_parser("cancel-job", help="Cancel a non-merged job cleanly.")
+    p_cancel.add_argument("--target", default=".")
+    p_cancel.add_argument("--job", required=True)
+    p_cancel.add_argument("--reason", default="Cancelled by user.")
+    p_cancel.set_defaults(func=cmd_cancel_job)
+
+    p_pr = sub.add_parser("record-pr", help="Record pull request URL and CI status for a job.")
+    p_pr.add_argument("--target", default=".")
+    p_pr.add_argument("--job", required=True)
+    p_pr.add_argument("--url", required=True)
+    p_pr.add_argument("--status", default="open", choices=sorted(VALID_PR_STATUSES))
+    p_pr.set_defaults(func=cmd_record_pr)
+
+    p_cl = sub.add_parser("changelog", help="Generate Markdown release notes from merged jobs.")
+    p_cl.add_argument("--target", default=".")
+    p_cl.add_argument("--since")
+    p_cl.add_argument("--write")
+    p_cl.set_defaults(func=cmd_changelog)
 
     p_rcv = sub.add_parser("recover", help="Detect true on-disk checkpoints for non-terminal jobs.")
     p_rcv.add_argument("--target", default=".")

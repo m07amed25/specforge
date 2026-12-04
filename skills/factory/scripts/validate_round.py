@@ -2,7 +2,7 @@
 """Enforce the WAIT FOR ALL parallel review barrier and decision gate validation.
 
 Checks all configured review files in factory/jobs/<job-id>/round-<round>/:
-  Default roles: security, ux, ui, code (overridable via factory/config.json)
+  Default roles: security, ux, ui, code (overridable via factory/config.json or --roles)
 
 Verifies each file:
   - Exists and is non-empty
@@ -10,10 +10,11 @@ Verifies each file:
       VERDICT: PASS   |   VERDICT: PASS (N/A)   |   VERDICT: CHANGES
   - Contains required anti-rubber-stamp sections:
       ## Summary, ## Evidence & File References, ## Final Verdict
-  - Final Verdict section agrees with line 1 verdict
+  - Final Verdict section explicitly states VERDICT: PASS|CHANGES and agrees with line 1
   - (Optional --check-freshness) File mtime is not strictly older than the latest code commit
+    on the job branch (or HEAD if no feature branch ref exists)
 
-Also supports --validate-decision to verify factory/jobs/<job-id>/decision.md.
+Also supports --validate-decision (with optional --check-freshness) to verify decision.md.
 
 Exit codes:
   0 -> Barrier / decision gate satisfied
@@ -72,12 +73,45 @@ def _first_non_blank_line(lines: list[str]) -> str:
     return ""
 
 
-def _latest_code_commit_epoch(target: Path) -> int | None:
-    """Return Unix timestamp of latest commit touching files outside factory/jobs/."""
+def _resolve_artifact_root(target: Path, worktree_path: str | None) -> Path:
+    if worktree_path:
+        wt = Path(worktree_path)
+        if not wt.is_absolute():
+            wt = (target / wt).resolve()
+        if wt.is_dir():
+            return wt
+    return target
+
+
+def _git_ref_exists(repo_dir: Path, ref: str) -> bool:
     try:
         proc = subprocess.run(
-            ["git", "log", "-1", "--format=%ct", "--", ".", ":(exclude)factory/jobs"],
-            cwd=str(target),
+            ["git", "rev-parse", "--verify", "--quiet", ref],
+            cwd=str(repo_dir),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return proc.returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def _latest_code_commit_epoch(
+    target: Path,
+    branch: str | None = None,
+    worktree_path: str | None = None,
+) -> int | None:
+    """Return Unix timestamp of latest commit touching files outside factory/jobs/."""
+    git_cwd = _resolve_artifact_root(target, worktree_path)
+    cmd = ["git", "log", "-1", "--format=%ct"]
+    if branch and _git_ref_exists(git_cwd, branch):
+        cmd.append(branch)
+    cmd.extend(["--", ".", ":(exclude)factory/jobs"])
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(git_cwd),
             capture_output=True,
             text=True,
             check=False,
@@ -94,18 +128,33 @@ def inspect_round(
     job_id: str,
     round_num: int,
     check_freshness: bool = False,
+    worktree_path: str | None = None,
+    branch: str | None = None,
+    roles_override: list[str] | None = None,
+    max_rounds_override: int | None = None,
 ) -> dict:
     config = load_factory_config(target)
-    roles: list[str] = config["roles"]
-    max_rounds: int = config["maxRounds"]
+    roles: list[str] = list(roles_override) if roles_override else list(config["roles"])
+    max_rounds: int = int(max_rounds_override) if max_rounds_override else int(config["maxRounds"])
 
-    round_dir = target / "factory" / "jobs" / job_id / f"round-{round_num}"
+    artifact_root = _resolve_artifact_root(target, worktree_path)
+    round_dir = artifact_root / "factory" / "jobs" / job_id / f"round-{round_num}"
+    if not round_dir.is_dir() and artifact_root != target:
+        fallback_dir = target / "factory" / "jobs" / job_id / f"round-{round_num}"
+        if fallback_dir.is_dir():
+            round_dir = fallback_dir
+
     verdicts: dict[str, str] = {}
     missing: list[str] = []
     invalid: list[dict] = []
     stale: list[str] = []
 
-    latest_commit_ts = _latest_code_commit_epoch(target) if check_freshness else None
+    effective_branch = branch or f"factory/{job_id}"
+    latest_commit_ts = (
+        _latest_code_commit_epoch(target, branch=effective_branch, worktree_path=worktree_path)
+        if check_freshness
+        else None
+    )
 
     for role in roles:
         review_file = round_dir / f"review-{role}.md"
@@ -152,7 +201,19 @@ def inspect_round(
 
         final_body = sections.get("final verdict", "")
         final_match = FINAL_VERDICT_RE.search(final_body)
-        if final_match and final_match.group(1) != verdict:
+        if not final_match:
+            invalid.append(
+                {
+                    "role": role,
+                    "file": str(review_file),
+                    "firstLine": first_line,
+                    "reason": "## Final Verdict must explicitly state 'VERDICT: PASS' or 'VERDICT: CHANGES'",
+                }
+            )
+            verdicts[role] = "invalid"
+            continue
+
+        if final_match.group(1) != verdict:
             invalid.append(
                 {
                     "role": role,
@@ -203,13 +264,26 @@ def inspect_round(
     }
 
 
-def inspect_decision(target: Path, job_id: str) -> dict:
-    decision_file = target / "factory" / "jobs" / job_id / "decision.md"
+def inspect_decision(
+    target: Path,
+    job_id: str,
+    check_freshness: bool = False,
+    worktree_path: str | None = None,
+    branch: str | None = None,
+) -> dict:
+    artifact_root = _resolve_artifact_root(target, worktree_path)
+    decision_file = artifact_root / "factory" / "jobs" / job_id / "decision.md"
+    if not decision_file.is_file() and artifact_root != target:
+        fallback = target / "factory" / "jobs" / job_id / "decision.md"
+        if fallback.is_file():
+            decision_file = fallback
+
     if not decision_file.is_file():
         return {
             "jobId": job_id,
             "file": str(decision_file),
             "valid": False,
+            "stale": False,
             "decision": None,
             "reason": "decision.md does not exist",
         }
@@ -223,6 +297,7 @@ def inspect_decision(target: Path, job_id: str) -> dict:
             "jobId": job_id,
             "file": str(decision_file),
             "valid": False,
+            "stale": False,
             "decision": None,
             "firstLine": first_line,
             "reason": "First non-blank line must be strictly 'APPROVE' or 'ESCALATE'",
@@ -238,14 +313,31 @@ def inspect_decision(target: Path, job_id: str) -> dict:
             "jobId": job_id,
             "file": str(decision_file),
             "valid": False,
+            "stale": False,
             "decision": decision,
             "reason": f"decision.md missing required non-empty sections: {', '.join(missing_sections)}",
         }
+
+    if check_freshness:
+        effective_branch = branch or f"factory/{job_id}"
+        latest_commit_ts = _latest_code_commit_epoch(
+            target, branch=effective_branch, worktree_path=worktree_path
+        )
+        if latest_commit_ts is not None and decision_file.stat().st_mtime < latest_commit_ts - 2:
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": True,
+                "decision": decision,
+                "reason": "decision.md is stale (older than latest code commit on feature branch)",
+            }
 
     return {
         "jobId": job_id,
         "file": str(decision_file),
         "valid": True,
+        "stale": False,
         "decision": decision,
         "reason": None,
     }
@@ -258,10 +350,13 @@ def main() -> int:
     parser.add_argument("--job", required=True, help="Factory job ID (e.g. 001-rate-limiting)")
     parser.add_argument("--round", type=int, help="Review round number (required unless --validate-decision)")
     parser.add_argument("--target", default=".", help="Target repository root (default: .)")
+    parser.add_argument("--worktree-path", help="Optional active worktree directory path for this job.")
+    parser.add_argument("--branch", help="Optional Git branch ref for freshness checking (default: factory/<job-id>).")
+    parser.add_argument("--roles", help="Optional comma-separated role list overriding config.json.")
     parser.add_argument(
         "--check-freshness",
         action="store_true",
-        help="Fail if any review file is older than the latest code commit.",
+        help="Fail if any review or decision file is older than the latest code commit.",
     )
     parser.add_argument(
         "--validate-decision",
@@ -271,9 +366,20 @@ def main() -> int:
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
+    roles_override = (
+        [r.strip().lower() for r in args.roles.split(",") if r.strip()]
+        if args.roles
+        else None
+    )
 
     if args.validate_decision:
-        report = inspect_decision(target, args.job)
+        report = inspect_decision(
+            target,
+            args.job,
+            check_freshness=args.check_freshness,
+            worktree_path=args.worktree_path,
+            branch=args.branch,
+        )
         print(json.dumps(report, indent=2))
         return 0 if report["valid"] else 2
 
@@ -281,7 +387,15 @@ def main() -> int:
         print(json.dumps({"error": "--round (>= 1) is required unless --validate-decision is set"}), file=sys.stderr)
         return 1
 
-    report = inspect_round(target, args.job, args.round, check_freshness=args.check_freshness)
+    report = inspect_round(
+        target,
+        args.job,
+        args.round,
+        check_freshness=args.check_freshness,
+        worktree_path=args.worktree_path,
+        branch=args.branch,
+        roles_override=roles_override,
+    )
     print(json.dumps(report, indent=2))
     return 0 if report["complete"] else 2
 

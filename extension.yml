@@ -2,9 +2,9 @@ schema_version: "1.0"
 
 extension:
   id: factory
-  name: "SpecForge — Spec Kit Visual Software Factory"
-  version: "2.0.0"
-  description: "Agent-agnostic Spec Kit-powered visual software factory with parallel independent reviews, WAIT FOR ALL barrier, bounded rework, approval gate, and self-contained HTML dashboard."
+  name: "SpecForge — Full-SDLC Spec Kit Visual Software Factory"
+  version: "3.0.0"
+  description: "Agent-agnostic Spec Kit-powered visual software factory covering features, bugfixes, refactors, hotfixes, parallel specialist reviews, WAIT FOR ALL barrier, deterministic checks & secret/protected-path guardrails, local merge or PR delivery, release notes, and a live HTML dashboard."
   category: "workflow"
   effect: "read-write"
   author: m07amed25
@@ -18,15 +18,16 @@ provides:
   commands:
     - name: speckit.factory.run
       file: commands/speckit.factory.run.md
-      description: "Run the SpecForge visual software factory (<feature> | next | approve <job-id> | rework <job-id> <note> | status)"
+      description: "Run SpecForge (<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> | resume <id> | onboard | doctor | release | status)"
     - name: speckit.factory.init
       file: commands/speckit.factory.init.md
-      description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, README.md) and check Git + Spec Kit readiness"
+      description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, lessons.md, README.md) and inspect Git, Spec Kit, and Agent Readiness (--doctor)"
 
 tags:
   - "factory"
   - "specforge"
   - "orchestration"
   - "review"
+  - "sdlc"
   - "dashboard"
   - "workflow"

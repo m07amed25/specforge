@@ -340,6 +340,230 @@ class TestBoardCLI(unittest.TestCase):
             self.assertEqual(met_data["metrics"]["tasksDone"], 1)
             self.assertGreaterEqual(met_data["metrics"]["commits"], 1)
 
+    def test_start_round_blocks_bypass_from_specifying(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo_with_factory(root)
+            run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "create-job", "--target", str(root), "--id", "001-guard", "--title", "Guard test"],
+                root,
+            )
+            res = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "start-round", "--target", str(root), "--job", "001-guard"],
+                root,
+            )
+            self.assertEqual(res.returncode, 2)
+            err = json.loads(res.stderr)
+            self.assertFalse(err["ok"])
+
+    def test_worktree_resolution_and_non_main_default_branch_metrics_and_recover(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_cmd(["git", "init", "-b", "trunk"], root)
+            run_cmd(["git", "config", "user.name", "Test User"], root)
+            run_cmd(["git", "config", "user.email", "test@example.com"], root)
+            (root / "README.md").write_text("# Trunk\n", encoding="utf-8")
+            run_cmd(["git", "add", "README.md"], root)
+            run_cmd(["git", "commit", "-m", "init"], root)
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+
+            wt = root.parent / (root.name + "-wt-001")
+            try:
+                res = run_cmd(["git", "worktree", "add", str(wt), "-b", "factory/001-wt-job", "trunk"], root)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                run_cmd(
+                    [
+                        sys.executable,
+                        str(BOARD_SCRIPT),
+                        "create-job",
+                        "--target",
+                        str(root),
+                        "--id",
+                        "001-wt-job",
+                        "--title",
+                        "Worktree feature",
+                        "--worktree-path",
+                        str(wt),
+                    ],
+                    root,
+                )
+                # Populate specs and build.md ONLY inside worktree
+                spec_dir = wt / "specs" / "001-wt-job"
+                spec_dir.mkdir(parents=True)
+                (spec_dir / "spec.md").write_text("# Spec\nClear.\n", encoding="utf-8")
+                (spec_dir / "plan.md").write_text("# Plan\nClean.\n", encoding="utf-8")
+                (spec_dir / "tasks.md").write_text("- [X] T001 One\n- [X] T002 Two\n", encoding="utf-8")
+                (wt / "feature.py").write_text("ok = True\n", encoding="utf-8")
+                run_cmd(["git", "add", "specs", "feature.py"], wt)
+                run_cmd(["git", "commit", "-m", "implement in worktree"], wt)
+                build_path = wt / "factory" / "jobs" / "001-wt-job" / "build.md"
+                build_path.parent.mkdir(parents=True)
+                build_path.write_text("# Build\nDone.\n", encoding="utf-8")
+
+                # update-metrics WITHOUT --base-branch should auto-detect trunk and read tasks.md from worktree
+                met = run_cmd(
+                    [sys.executable, str(BOARD_SCRIPT), "update-metrics", "--target", str(root), "--job", "001-wt-job"],
+                    root,
+                )
+                self.assertEqual(met.returncode, 0, met.stderr)
+                m = json.loads(met.stdout)["metrics"]
+                self.assertEqual(m["tasksTotal"], 2)
+                self.assertEqual(m["tasksDone"], 2)
+                self.assertEqual(m["commits"], 1)
+
+                # recover should inspect worktree artifacts and find implementing_complete
+                rec = run_cmd(
+                    [sys.executable, str(BOARD_SCRIPT), "recover", "--target", str(root), "--job", "001-wt-job"],
+                    root,
+                )
+                self.assertEqual(rec.returncode, 0, rec.stderr)
+                cp = json.loads(rec.stdout)["jobs"][0]
+                self.assertEqual(cp["detectedCheckpoint"], "implementing_complete")
+                self.assertEqual(cp["recommendedNextStage"], "review")
+            finally:
+                run_cmd(["git", "worktree", "remove", "--force", str(wt)], root)
+
+    def test_job_profiles_cancel_backlog_pr_checks_gate_and_changelog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo_with_factory(root)
+
+            # add-backlog
+            ab = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "add-backlog",
+                    "--target",
+                    str(root),
+                    "--item",
+                    "Fix login timeout",
+                    "--type",
+                    "bugfix",
+                    "--depends",
+                    "001-auth",
+                ],
+                root,
+            )
+            self.assertEqual(ab.returncode, 0, ab.stderr)
+            bl_text = (root / "factory" / "backlog.md").read_text(encoding="utf-8")
+            self.assertIn("- [ ] [bugfix] [depends: 001-auth] Fix login timeout", bl_text)
+
+            # create bugfix job with PR delivery mode & issue ref
+            cj = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "create-job",
+                    "--target",
+                    str(root),
+                    "--id",
+                    "001-fix-login",
+                    "--title",
+                    "Fix login timeout",
+                    "--type",
+                    "bugfix",
+                    "--issue",
+                    "#42",
+                    "--delivery-mode",
+                    "pr",
+                ],
+                root,
+            )
+            self.assertEqual(cj.returncode, 0, cj.stderr)
+            job = json.loads(cj.stdout)["job"]
+            self.assertEqual(job["jobType"], "bugfix")
+            self.assertEqual(job["issueRef"], "#42")
+            self.assertEqual(job["deliveryMode"], "pr")
+            # bugfix profile defaults to security + code roles
+            self.assertEqual(set(job["reviews"].keys()), {"security", "code"})
+
+            # Walk bugfix straight from specifying -> implementing (or standard phases)
+            for stg in ("clarifying", "planning", "tasks", "analyzing", "implementing"):
+                r = run_cmd([sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-fix-login", "--stage", stg], root)
+                self.assertEqual(r.returncode, 0, r.stderr)
+
+            r = run_cmd([sys.executable, str(BOARD_SCRIPT), "start-round", "--target", str(root), "--job", "001-fix-login"], root)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            write_pass_reviews(root, "001-fix-login", 1, {"security": "PASS", "code": "PASS"})
+            rec = run_cmd([sys.executable, str(BOARD_SCRIPT), "record-round", "--target", str(root), "--job", "001-fix-login", "--round", "1"], root)
+            self.assertEqual(rec.returncode, 0, rec.stderr)
+            self.assertEqual(json.loads(rec.stdout)["nextAction"], "invoke_approver")
+
+            r = run_cmd([sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-fix-login", "--stage", "approving"], root)
+            self.assertEqual(r.returncode, 0, r.stderr)
+
+            # Write valid decision.md + FAILED checks.json -> approving -> pr-open MUST be blocked!
+            job_dir = root / "factory" / "jobs" / "001-fix-login"
+            (job_dir / "decision.md").write_text(
+                "APPROVE\n\n## Rationale\nOK\n\n## Verification Evidence\n- OK\n\n## Recommended Next Action\nOpen PR.\n",
+                encoding="utf-8",
+            )
+            (job_dir / "checks.json").write_text(json.dumps({"ok": False, "checks": []}), encoding="utf-8")
+            blocked = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-fix-login", "--stage", "pr-open", "--decision", "APPROVE"],
+                root,
+            )
+            self.assertEqual(blocked.returncode, 2)
+
+            # Now write passing checks.json -> approving -> pr-open -> record-pr -> merged succeeds!
+            (job_dir / "checks.json").write_text(json.dumps({"ok": True, "checks": []}), encoding="utf-8")
+            ok_pr = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-fix-login", "--stage", "pr-open", "--decision", "APPROVE"],
+                root,
+            )
+            self.assertEqual(ok_pr.returncode, 0, ok_pr.stderr)
+            rp = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "record-pr",
+                    "--target",
+                    str(root),
+                    "--job",
+                    "001-fix-login",
+                    "--url",
+                    "https://github.com/org/repo/pull/99",
+                    "--status",
+                    "ci-passed",
+                ],
+                root,
+            )
+            self.assertEqual(rp.returncode, 0, rp.stderr)
+            self.assertEqual(json.loads(rp.stdout)["job"]["prUrl"], "https://github.com/org/repo/pull/99")
+            m_res = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-fix-login", "--stage", "merged", "--decision", "APPROVE"],
+                root,
+            )
+            self.assertEqual(m_res.returncode, 0, m_res.stderr)
+
+            # Cancel a second job
+            run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "create-job", "--target", str(root), "--id", "002-cancel-me", "--title", "Temp experiment", "--type", "quick"],
+                root,
+            )
+            can = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "cancel-job", "--target", str(root), "--job", "002-cancel-me", "--reason", "No longer needed"],
+                root,
+            )
+            self.assertEqual(can.returncode, 0, can.stderr)
+            self.assertEqual(json.loads(can.stdout)["job"]["stage"], "cancelled")
+
+            # Cannot cancel already merged job
+            bad_can = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "cancel-job", "--target", str(root), "--job", "001-fix-login", "--reason", "Too late"],
+                root,
+            )
+            self.assertEqual(bad_can.returncode, 2)
+
+            # Changelog includes merged bugfix job, excludes cancelled job
+            cl = run_cmd([sys.executable, str(BOARD_SCRIPT), "changelog", "--target", str(root)], root)
+            self.assertEqual(cl.returncode, 0, cl.stderr)
+            cl_out = json.loads(cl.stdout)
+            self.assertIn("### Bug Fixes", cl_out["markdown"])
+            self.assertIn("Fix login timeout", cl_out["markdown"])
+            self.assertNotIn("Temp experiment", cl_out["markdown"])
+
 
 if __name__ == "__main__":
     unittest.main()
