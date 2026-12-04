@@ -1,4 +1,4 @@
-"""Unit tests for skills/factory/scripts/board.py."""
+"""Unit tests for skills/specforge/scripts/board.py."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-BOARD_SCRIPT = REPO_ROOT / "skills" / "factory" / "scripts" / "board.py"
-INIT_SCRIPT = REPO_ROOT / "skills" / "factory" / "scripts" / "init_factory.py"
+BOARD_SCRIPT = REPO_ROOT / "skills" / "specforge" / "scripts" / "board.py"
+INIT_SCRIPT = REPO_ROOT / "skills" / "specforge" / "scripts" / "init_factory.py"
 
 
 def run_cmd(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:

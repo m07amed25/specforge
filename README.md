@@ -59,7 +59,7 @@ Most autonomous coding setups rely on wishful system prompts: one agent invents 
 | **Endless rework loops & conflicting feedback** | Caps automated rework at `config.maxRounds` (default **2**), resumes the **same builder** (`builder-<job-id>`) with full context, resolves reviewer contradictions strictly by **`Constitution > Security > Spec > Code > UX > UI`**, and halts cleanly to `needs-human` if unresolved. |
 | **Unverified "all tests passed" claims** | Runs an independent read-only **`approver`** that re-executes repository lint/type-check/test/build commands on `factory/<job-id>` and writes `decision.md` (validated via `--validate-decision`) before any merge is permitted. |
 | **Dirty Git trees & corrupted JSON state** | Enforces a **sole-writer atomic CLI** (`scripts/board.py`) with transition guards, separates `dirtyUserFiles` from `dirtyFactoryFiles`, isolates concurrent jobs via **`git worktree`**, never force-pushes or assumes `main`, and aborts safely on merge conflicts. |
-| **Single-tool lock-in** | One canonical `skills/factory/SKILL.md` with a built-in **Agent Runtime Adapter** and zero-dependency Python 3 stdlib scripts — portable across 40+ coding agents on Linux, macOS, and Windows. |
+| **Single-tool lock-in** | One canonical `skills/specforge/SKILL.md` with a built-in **Agent Runtime Adapter** and zero-dependency Python 3 stdlib scripts — portable across 40+ coding agents on Linux, macOS, and Windows. |
 
 ---
 
@@ -69,7 +69,7 @@ Most autonomous coding setups rely on wishful system prompts: one agent invents 
 
 ### Option 1 — Universal Agent Skill (`npx skills`) · Recommended
 
-Installs the `factory` skill across **40+ `agentskills.io`-compatible coding agents** with one command:
+Installs the `specforge` skill (`/specforge`) across **40+ `agentskills.io`-compatible coding agents** with one command:
 
 ```bash
 # Install globally across all your projects and agents
@@ -81,7 +81,7 @@ npx skills add m07amed25/specforge
 
 ### Option 2 — GitHub Spec Kit Extension (`specify extension add`)
 
-Automatically registers `/speckit-factory-run` and `/speckit-factory-init` (or dotted equivalents per `.specify/integration.json`) for **whichever of the 30+ Spec Kit integrations** your repository uses:
+Automatically registers `/speckit-specforge-run` and `/speckit-specforge-init` (or dotted equivalents per `.specify/integration.json`) for **whichever of the 30+ Spec Kit integrations** your repository uses:
 
 ```bash
 specify extension add --from https://github.com/m07amed25/specforge
@@ -95,7 +95,7 @@ specify extension add --from https://github.com/m07amed25/specforge
 ```bash
 git clone https://github.com/m07amed25/specforge.git /tmp/specforge
 mkdir -p ~/.agents/skills
-cp -r /tmp/specforge/skills/factory ~/.agents/skills/factory
+cp -r /tmp/specforge/skills/specforge ~/.agents/skills/specforge
 ```
 
 </details>
@@ -106,7 +106,7 @@ cp -r /tmp/specforge/skills/factory ~/.agents/skills/factory
 ```powershell
 git clone https://github.com/m07amed25/specforge.git "$env:TEMP\specforge"
 New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
-Copy-Item -Recurse -Force "$env:TEMP\specforge\skills\factory" "$HOME\.agents\skills\factory"
+Copy-Item -Recurse -Force "$env:TEMP\specforge\skills\specforge" "$HOME\.agents\skills\specforge"
 ```
 
 </details>
@@ -123,22 +123,22 @@ specify init --here --integration claude   # or codex, cursor-agent, gemini, cop
 
 ### 2. Invoke the Factory in Your Coding Agent
 
-Use `/factory` (via Open Agent Skill) or `/speckit-factory-run` / `/speckit.factory.run` (via Spec Kit Extension):
+Use `/specforge` (via Open Agent Skill) or `/speckit-specforge-run` / `/speckit.specforge.run` (via Spec Kit Extension):
 
 | Command | What It Does |
 |---|---|
-| `/factory Add API rate limiting` | **Feature track**: full Spec Kit SDD → build → `run_checks.py` → parallel reviews → approval → local merge or PR |
-| `/factory fix Login timeout on retry` | **Bugfix track**: reproduce → `rca.md` root cause → failing regression test first → minimal patch → review → deliver |
-| `/factory refactor Extract auth middleware` | **Refactor track**: characterization tests first → behavior-preserving refactor → review → deliver |
-| `/factory quick Bump timeout to 30s` | **Fast track**: lightweight hotfix/chore with targeted tests & streamlined review profile |
-| `/factory next` | Picks the first eligible unchecked `- [ ]` item in `factory/backlog.md` (honoring `[depends: <id>]` and `[bugfix]`/`[refactor]`/`[quick]` tags) |
-| `/factory doctor` / `/factory onboard` | Auto-discovers stack + lint/typecheck/test/build commands and scores Agent Readiness (0–100) |
-| `/factory status` / `/factory resume <job-id>` | Displays the live job summary and runs worktree-aware crash recovery (`board.py recover`) |
-| `/factory rework <job-id> <note>` | Logs timestamped rework notes, updates specs if scope changed, resumes `builder-<job-id>`, and runs a fresh review round |
-| `/factory approve <job-id>` | Surfaces every unresolved risk from a `needs-human` job and delivers only after explicit human confirmation |
-| `/factory cancel <job-id> [reason]` | Cancels a non-merged job cleanly while preserving its audit trail |
-| `/factory release [since]` | Generates grouped Markdown release notes / `CHANGELOG.md` from merged jobs |
-| `/speckit-factory-init` | *(Extension command)* Scaffolds `factory/` (`board.json`, `dashboard.html`, `backlog.md`, `lessons.md`, `README.md`) and runs `--doctor` |
+| `/specforge Add API rate limiting` | **Feature track**: full Spec Kit SDD → build → `run_checks.py` → parallel reviews → approval → local merge or PR |
+| `/specforge fix Login timeout on retry` | **Bugfix track**: reproduce → `rca.md` root cause → failing regression test first → minimal patch → review → deliver |
+| `/specforge refactor Extract auth middleware` | **Refactor track**: characterization tests first → behavior-preserving refactor → review → deliver |
+| `/specforge quick Bump timeout to 30s` | **Fast track**: lightweight hotfix/chore with targeted tests & streamlined review profile |
+| `/specforge next` | Picks the first eligible unchecked `- [ ]` item in `factory/backlog.md` (honoring `[depends: <id>]` and `[bugfix]`/`[refactor]`/`[quick]` tags) |
+| `/specforge doctor` / `/specforge onboard` | Auto-discovers stack + lint/typecheck/test/build commands and scores Agent Readiness (0–100) |
+| `/specforge status` / `/specforge resume <job-id>` | Displays the live job summary and runs worktree-aware crash recovery (`board.py recover`) |
+| `/specforge rework <job-id> <note>` | Logs timestamped rework notes, updates specs if scope changed, resumes `builder-<job-id>`, and runs a fresh review round |
+| `/specforge approve <job-id>` | Surfaces every unresolved risk from a `needs-human` job and delivers only after explicit human confirmation |
+| `/specforge cancel <job-id> [reason]` | Cancels a non-merged job cleanly while preserving its audit trail |
+| `/specforge release [since]` | Generates grouped Markdown release notes / `CHANGELOG.md` from merged jobs |
+| `/speckit-specforge-init` | *(Extension command)* Scaffolds `factory/` (`board.json`, `dashboard.html`, `backlog.md`, `lessons.md`, `README.md`) and runs `--doctor` |
 
 > **Auto-bootstrap on first run**: `scripts/init_factory.py` automatically scaffolds `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, and `factory/README.md` without ever overwriting existing files. Pass `--init-constitution` to also seed `.specify/memory/constitution.md`.
 
@@ -146,7 +146,7 @@ Use `/factory` (via Open Agent Skill) or `/speckit-factory-run` / `/speckit.fact
 
 ```bash
 # Recommended: SpecForge zero-dep server (auto-resolves active worktrees & enables Live Git Diff)
-python3 skills/factory/scripts/serve_dashboard.py --target .
+python3 skills/specforge/scripts/serve_dashboard.py --target .
 # Open http://127.0.0.1:8000/factory/dashboard.html
 
 # Or plain static server from repository root:
@@ -159,7 +159,7 @@ python3 -m http.server
 <details>
 <summary><strong>Example: What SpecForge produces on disk &amp; in Git for a single job</strong></summary>
 
-Running `/factory Add sliding-window API rate limiting` allocates `001-sliding-window-api-rate` and keeps canonical SDD specs cleanly separated from orchestration reports:
+Running `/specforge Add sliding-window API rate limiting` allocates `001-sliding-window-api-rate` and keeps canonical SDD specs cleanly separated from orchestration reports:
 
 ```text
 specs/001-sliding-window-api-rate/             # Canonical GitHub Spec Kit artifacts (never duplicated)
@@ -210,7 +210,7 @@ factory/jobs/001-sliding-window-api-rate/      # Orchestration, review & audit t
 | **9-Stage Pipeline & Metrics** | Visualizes every stage (`Specify → Clarify → Plan → Tasks → Analyze → Implement → Review → Approve → Merge`), `tasks.md` completion bars, active `git worktree` paths, and elapsed job duration. |
 | **Slide-Over Artifact Viewer** | Inline XSS-safe Markdown renderer (sanitized hrefs, zero raw HTML execution) with highlighted `VERDICT: PASS` / `CHANGES` / `APPROVE` / `ESCALATE` pills for all `specs/` and `factory/jobs/` files. |
 | **Backlog Queue & Search** | Filter by `All`, `Active`, `Needs Human`, `Merged`, or live `Backlog` tab (`factory/backlog.md`) plus instant search by job ID, title, or branch. |
-| **One-Click Escalation Actions** | `needs-human` cards surface the exact `escalationReason` alongside one-click copy buttons for `/factory approve <id>` and `/factory rework <id> <describe fix>`. |
+| **One-Click Escalation Actions** | `needs-human` cards surface the exact `escalationReason` alongside one-click copy buttons for `/specforge approve <id>` and `/specforge rework <id> <describe fix>`. |
 | **Adaptive Theme & Custom Roles** | Respects OS `prefers-color-scheme` with a persistent Light/Dark toggle and dynamically adapts review badges to custom roles and `maxRounds` defined in `factory/config.json`. |
 
 ---
@@ -219,7 +219,7 @@ factory/jobs/001-sliding-window-api-rate/      # Orchestration, review & audit t
 
 ```mermaid
 flowchart TD
-    REQ(["Feature Request or /factory next"]) --> SPEC["1. Specify"]
+    REQ(["Feature Request or /specforge next"]) --> SPEC["1. Specify"]
     SPEC --> CLAR["2. Clarify"]
     CLAR --> PLAN["3. Plan & Checklist"]
     PLAN --> TASKS["4. Tasks"]
@@ -254,28 +254,28 @@ flowchart TD
 
 ### The 12 Specialized Roles & Least-Privilege Boundaries
 
-Every role is defined as a portable, agent-agnostic Markdown playbook under [`skills/factory/references/roles/`](skills/factory/references/roles/) with explicit input contracts, output schemas, and strict write boundaries. **No role may modify `factory/board.json`, merge branches, or approve its own work.**
+Every role is defined as a portable, agent-agnostic Markdown playbook under [`skills/specforge/references/roles/`](skills/specforge/references/roles/) with explicit input contracts, output schemas, and strict write boundaries. **No role may modify `factory/board.json`, merge branches, or approve its own work.**
 
 | Role | Playbook | Tier | Exclusive Write Boundary | Responsibility |
 |---|---|---|---|---|
-| **Spec Coordinator** | [`spec-coordinator.md`](skills/factory/references/roles/spec-coordinator.md) | High-Reasoning | `specs/<job-id>/` | Executes native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze`; resolves `[NEEDS CLARIFICATION]` and consistency errors. |
-| **Bug Investigator** | [`bug-investigator.md`](skills/factory/references/roles/bug-investigator.md) | High-Reasoning | `factory/jobs/<job-id>/rca.md` | Reproduces defects, isolates true root cause with evidence, and defines the failing-test-first regression plan for `/factory fix`. |
-| **Builder** | [`builder.md`](skills/factory/references/roles/builder.md) | High-Reasoning | Feature code, tests, `tasks.md` `[X]`, `build.md` | Implements features, root-cause fixes, refactors, or hotfixes on `factory/<job-id>`, runs checks, commits cleanly, and resumes on rework. |
-| **Security Reviewer** | [`reviewer-security.md`](skills/factory/references/roles/reviewer-security.md) | High-Reasoning | `round-<N>/review-security.md` | Read-only audit of injection vectors, input/output sanitization, auth/privilege boundaries, secrets, SSRF/CSRF/CORS, and dependency risk. |
-| **UX Reviewer** | [`reviewer-ux.md`](skills/factory/references/roles/reviewer-ux.md) | Balanced | `round-<N>/review-ux.md` | Read-only audit of user journeys, error/empty/loading states, accessibility (keyboard, ARIA, contrast), and CLI/API ergonomics. |
-| **UI Design Reviewer** | [`reviewer-ui.md`](skills/factory/references/roles/reviewer-ui.md) | Balanced | `round-<N>/review-ui.md` | Read-only audit of layout hierarchy, responsiveness, status clarity, and token consistency (`VERDICT: PASS (N/A)` when no UI changed). |
-| **Code Quality Reviewer** | [`reviewer-code.md`](skills/factory/references/roles/reviewer-code.md) | Balanced | `round-<N>/review-code.md` | Read-only audit of correctness, edge cases, architecture vs. `plan.md`, maintainability, test coverage, and truthful task completion. |
-| **QA Reviewer** *(plug-in)* | [`reviewer-qa.md`](skills/factory/references/roles/reviewer-qa.md) | Balanced | `round-<N>/review-qa.md` | Adversarial QA breaking the self-test trap: boundary values, negative paths, flakiness, and independent runtime/E2E verification. |
-| **Perf / SRE Reviewer** *(plug-in)* | [`reviewer-perf.md`](skills/factory/references/roles/reviewer-perf.md) | Balanced | `round-<N>/review-perf.md` | Read-only audit of N+1 queries, memory/resource leaks, timeouts/retries/idempotency, concurrency safety, and observability. |
-| **Data & Contract Reviewer** *(plug-in)* | [`reviewer-data.md`](skills/factory/references/roles/reviewer-data.md) | High-Reasoning | `round-<N>/review-data.md` | Read-only audit of backward-compatible schema evolution, expand-contract migrations, rollback safety, and API wire contracts. |
-| **DevOps Reviewer** *(plug-in)* | [`reviewer-devops.md`](skills/factory/references/roles/reviewer-devops.md) | Balanced | `round-<N>/review-devops.md` | Read-only audit of dependency/lockfile supply chain, `.env.example`, containers/IaC, cross-OS portability, and CI/CD safety. |
-| **Approver** | [`approver.md`](skills/factory/references/roles/approver.md) | High-Reasoning | `factory/jobs/<job-id>/decision.md` | Independent skeptical verifier across 8 dimensions; **independently verifies `run_checks.py` and repo checks** before `APPROVE` or `ESCALATE`. |
+| **Spec Coordinator** | [`spec-coordinator.md`](skills/specforge/references/roles/spec-coordinator.md) | High-Reasoning | `specs/<job-id>/` | Executes native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze`; resolves `[NEEDS CLARIFICATION]` and consistency errors. |
+| **Bug Investigator** | [`bug-investigator.md`](skills/specforge/references/roles/bug-investigator.md) | High-Reasoning | `factory/jobs/<job-id>/rca.md` | Reproduces defects, isolates true root cause with evidence, and defines the failing-test-first regression plan for `/specforge fix`. |
+| **Builder** | [`builder.md`](skills/specforge/references/roles/builder.md) | High-Reasoning | Feature code, tests, `tasks.md` `[X]`, `build.md` | Implements features, root-cause fixes, refactors, or hotfixes on `factory/<job-id>`, runs checks, commits cleanly, and resumes on rework. |
+| **Security Reviewer** | [`reviewer-security.md`](skills/specforge/references/roles/reviewer-security.md) | High-Reasoning | `round-<N>/review-security.md` | Read-only audit of injection vectors, input/output sanitization, auth/privilege boundaries, secrets, SSRF/CSRF/CORS, and dependency risk. |
+| **UX Reviewer** | [`reviewer-ux.md`](skills/specforge/references/roles/reviewer-ux.md) | Balanced | `round-<N>/review-ux.md` | Read-only audit of user journeys, error/empty/loading states, accessibility (keyboard, ARIA, contrast), and CLI/API ergonomics. |
+| **UI Design Reviewer** | [`reviewer-ui.md`](skills/specforge/references/roles/reviewer-ui.md) | Balanced | `round-<N>/review-ui.md` | Read-only audit of layout hierarchy, responsiveness, status clarity, and token consistency (`VERDICT: PASS (N/A)` when no UI changed). |
+| **Code Quality Reviewer** | [`reviewer-code.md`](skills/specforge/references/roles/reviewer-code.md) | Balanced | `round-<N>/review-code.md` | Read-only audit of correctness, edge cases, architecture vs. `plan.md`, maintainability, test coverage, and truthful task completion. |
+| **QA Reviewer** *(plug-in)* | [`reviewer-qa.md`](skills/specforge/references/roles/reviewer-qa.md) | Balanced | `round-<N>/review-qa.md` | Adversarial QA breaking the self-test trap: boundary values, negative paths, flakiness, and independent runtime/E2E verification. |
+| **Perf / SRE Reviewer** *(plug-in)* | [`reviewer-perf.md`](skills/specforge/references/roles/reviewer-perf.md) | Balanced | `round-<N>/review-perf.md` | Read-only audit of N+1 queries, memory/resource leaks, timeouts/retries/idempotency, concurrency safety, and observability. |
+| **Data & Contract Reviewer** *(plug-in)* | [`reviewer-data.md`](skills/specforge/references/roles/reviewer-data.md) | High-Reasoning | `round-<N>/review-data.md` | Read-only audit of backward-compatible schema evolution, expand-contract migrations, rollback safety, and API wire contracts. |
+| **DevOps Reviewer** *(plug-in)* | [`reviewer-devops.md`](skills/specforge/references/roles/reviewer-devops.md) | Balanced | `round-<N>/review-devops.md` | Read-only audit of dependency/lockfile supply chain, `.env.example`, containers/IaC, cross-OS portability, and CI/CD safety. |
+| **Approver** | [`approver.md`](skills/specforge/references/roles/approver.md) | High-Reasoning | `factory/jobs/<job-id>/decision.md` | Independent skeptical verifier across 8 dimensions; **independently verifies `run_checks.py` and repo checks** before `APPROVE` or `ESCALATE`. |
 
 ---
 
 ## Cross-Agent Support
 
-SpecForge's orchestrator ([`skills/factory/SKILL.md`](skills/factory/SKILL.md)) includes an **Agent Runtime Adapter** and auto-detects `.specify/integration.json` (`invoke_separator`: `-` vs `.`, and script runner: `ps`, `sh`, or `py`), so it runs identically regardless of which coding agent or OS you use:
+SpecForge's orchestrator ([`skills/specforge/SKILL.md`](skills/specforge/SKILL.md)) includes an **Agent Runtime Adapter** and auto-detects `.specify/integration.json` (`invoke_separator`: `-` vs `.`, and script runner: `ps`, `sh`, or `py`), so it runs identically regardless of which coding agent or OS you use:
 
 | Capability | Claude Code | Antigravity | Codex CLI / Cursor / Gemini CLI / Copilot / OpenCode / Others |
 |---|---|---|---|
@@ -325,50 +325,50 @@ Every repository works out of the box with sensible defaults. To customize revie
 
 ## Programmatic Guardrails and CLI Scripts
 
-All state mutations, verification checks, safety scanners, review synchronization, decision validation, dashboard serving, and integrity checks are enforced by **six zero-dependency Python 3 standard-library scripts** inside [`skills/factory/scripts/`](skills/factory/scripts/):
+All state mutations, verification checks, safety scanners, review synchronization, decision validation, dashboard serving, and integrity checks are enforced by **six zero-dependency Python 3 standard-library scripts** inside [`skills/specforge/scripts/`](skills/specforge/scripts/):
 
 | Script | Responsibility |
 |---|---|
-| [`init_factory.py`](skills/factory/scripts/init_factory.py) | Non-destructive repo bootstrapper (`factory/` scaffolding including `lessons.md` + optional `--init-constitution`), Git/branch inspection, `dirtyUserFiles` vs. `dirtyFactoryFiles`, Spec Kit & stack/check auto-detection, `config.json` validation, and `--doctor` Agent Readiness scorer. |
-| [`board.py`](skills/factory/scripts/board.py) | Sole-writer CLI for `factory/board.json` enforcing atomic UTF-8 (no-BOM) writes, worktree resolution, state-machine & `start-round` guards, job profiles, checks/review/decision gates, PR tracking (`record-pr`), cancellation (`cancel-job`), backlog management (`add-backlog`, `complete-backlog`), `changelog`, and crash recovery. |
-| [`validate_round.py`](skills/factory/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier (line-1 verdict, non-empty required sections, explicit matching `## Final Verdict`, `PASS (N/A)`, branch/worktree-aware `--check-freshness`) plus `--validate-decision` (with freshness) for `decision.md`. |
-| [`run_checks.py`](skills/factory/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, and non-destructive `git merge-tree` conflict dry-run. |
-| [`serve_dashboard.py`](skills/factory/scripts/serve_dashboard.py) | Localhost-only zero-dep HTTP server serving from repo root with transparent active-worktree artifact resolution and read-only `/api/diff/<job-id>` for live Git diffs. |
-| [`check_integrity.py`](skills/factory/scripts/check_integrity.py) | Repository self-check verifying template sync (`dashboard.html`, `README.md`, `lessons.md`, `constitution.md`), script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, Claude wrapper delegation, and `node --check` on inline dashboard JS. |
+| [`init_factory.py`](skills/specforge/scripts/init_factory.py) | Non-destructive repo bootstrapper (`factory/` scaffolding including `lessons.md` + optional `--init-constitution`), Git/branch inspection, `dirtyUserFiles` vs. `dirtyFactoryFiles`, Spec Kit & stack/check auto-detection, `config.json` validation, and `--doctor` Agent Readiness scorer. |
+| [`board.py`](skills/specforge/scripts/board.py) | Sole-writer CLI for `factory/board.json` enforcing atomic UTF-8 (no-BOM) writes, worktree resolution, state-machine & `start-round` guards, job profiles, checks/review/decision gates, PR tracking (`record-pr`), cancellation (`cancel-job`), backlog management (`add-backlog`, `complete-backlog`), `changelog`, and crash recovery. |
+| [`validate_round.py`](skills/specforge/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier (line-1 verdict, non-empty required sections, explicit matching `## Final Verdict`, `PASS (N/A)`, branch/worktree-aware `--check-freshness`) plus `--validate-decision` (with freshness) for `decision.md`. |
+| [`run_checks.py`](skills/specforge/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, and non-destructive `git merge-tree` conflict dry-run. |
+| [`serve_dashboard.py`](skills/specforge/scripts/serve_dashboard.py) | Localhost-only zero-dep HTTP server serving from repo root with transparent active-worktree artifact resolution and read-only `/api/diff/<job-id>` for live Git diffs. |
+| [`check_integrity.py`](skills/specforge/scripts/check_integrity.py) | Repository self-check verifying template sync (`dashboard.html`, `README.md`, `lessons.md`, `constitution.md`), script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, Claude wrapper delegation, and `node --check` on inline dashboard JS. |
 
 <details>
 <summary><strong>Full CLI Command Reference</strong></summary>
 
 ```bash
 # 1. Bootstrap, inspect, or score Agent Readiness (--doctor)
-python3 skills/factory/scripts/init_factory.py --target . [--check-only] [--doctor] [--init-constitution] [--force]
+python3 skills/specforge/scripts/init_factory.py --target . [--check-only] [--doctor] [--init-constitution] [--force]
 
 # 2. Sole-writer board.json state machine, backlog, PR, cancel, changelog & recovery
-python3 skills/factory/scripts/board.py allocate-id      --target . --title "<title>" [--slug "<slug>"]
-python3 skills/factory/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--type feature|bugfix|refactor|quick] [--issue "<ref>"] [--delivery-mode local|pr] [--backlog-item "<item>"] [--worktree-path "<path>"]
-python3 skills/factory/scripts/board.py transition       --target . --job "<job-id>" --stage "<stage>" [--sdd-phase "<phase>"] [--decision "<APPROVE|ESCALATE>"] [--escalation-reason "<reason>"] [--override]
-python3 skills/factory/scripts/board.py start-round      --target . --job "<job-id>" [--round <N>]
-python3 skills/factory/scripts/board.py record-round     --target . --job "<job-id>" --round <N> [--check-freshness]
-python3 skills/factory/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
-python3 skills/factory/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
-python3 skills/factory/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
-python3 skills/factory/scripts/board.py complete-backlog --target . --job "<job-id>"
-python3 skills/factory/scripts/board.py cancel-job       --target . --job "<job-id>" [--reason "<reason>"]
-python3 skills/factory/scripts/board.py changelog        --target . [--since "<YYYY-MM-DD>"] [--write CHANGELOG.md]
-python3 skills/factory/scripts/board.py recover          --target . [--job "<job-id>"]
+python3 skills/specforge/scripts/board.py allocate-id      --target . --title "<title>" [--slug "<slug>"]
+python3 skills/specforge/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--type feature|bugfix|refactor|quick] [--issue "<ref>"] [--delivery-mode local|pr] [--backlog-item "<item>"] [--worktree-path "<path>"]
+python3 skills/specforge/scripts/board.py transition       --target . --job "<job-id>" --stage "<stage>" [--sdd-phase "<phase>"] [--decision "<APPROVE|ESCALATE>"] [--escalation-reason "<reason>"] [--override]
+python3 skills/specforge/scripts/board.py start-round      --target . --job "<job-id>" [--round <N>]
+python3 skills/specforge/scripts/board.py record-round     --target . --job "<job-id>" --round <N> [--check-freshness]
+python3 skills/specforge/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
+python3 skills/specforge/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
+python3 skills/specforge/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
+python3 skills/specforge/scripts/board.py complete-backlog --target . --job "<job-id>"
+python3 skills/specforge/scripts/board.py cancel-job       --target . --job "<job-id>" [--reason "<reason>"]
+python3 skills/specforge/scripts/board.py changelog        --target . [--since "<YYYY-MM-DD>"] [--write CHANGELOG.md]
+python3 skills/specforge/scripts/board.py recover          --target . [--job "<job-id>"]
 
 # 3. Deterministic verification checks, secret scanner, protected paths & merge dry-run
-python3 skills/factory/scripts/run_checks.py --target . --job "<job-id>" [--auto] [--cmd name=command]
+python3 skills/specforge/scripts/run_checks.py --target . --job "<job-id>" [--auto] [--cmd name=command]
 
 # 4. Standalone review barrier & decision validator (exit 0 = valid, 2 = incomplete/invalid)
-python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --round <N> [--check-freshness] [--worktree-path "<path>"] [--branch "<branch>"] [--roles "security,code"]
-python3 skills/factory/scripts/validate_round.py --target . --job "<job-id>" --validate-decision [--check-freshness]
+python3 skills/specforge/scripts/validate_round.py --target . --job "<job-id>" --round <N> [--check-freshness] [--worktree-path "<path>"] [--branch "<branch>"] [--roles "security,code"]
+python3 skills/specforge/scripts/validate_round.py --target . --job "<job-id>" --validate-decision [--check-freshness]
 
 # 5. Live visual dashboard server (worktree-aware + live Git diff)
-python3 skills/factory/scripts/serve_dashboard.py --target . [--port 8000] [--no-open]
+python3 skills/specforge/scripts/serve_dashboard.py --target . [--port 8000] [--no-open]
 
 # 6. Repository integrity verifier
-python3 skills/factory/scripts/check_integrity.py --root .
+python3 skills/specforge/scripts/check_integrity.py --root .
 ```
 
 *(On Windows, substitute `python` for `python3`.)*
@@ -395,7 +395,7 @@ python3 skills/factory/scripts/check_integrity.py --root .
 - Merge conflict on `<DEFAULT_BRANCH>` (orchestrator immediately runs `git merge --abort`)
 - Uncommitted user files (`dirtyUserFiles`) blocking safe branch checkout (when not in `worktreeMode: "always"`)
 
-See [`skills/factory/references/board-schema.md`](skills/factory/references/board-schema.md) for the complete v1/v2/v3 backward-compatible schema and worktree-aware recovery specification.
+See [`skills/specforge/references/board-schema.md`](skills/specforge/references/board-schema.md) for the complete v1/v2/v3 backward-compatible schema and worktree-aware recovery specification.
 
 </details>
 
@@ -408,12 +408,12 @@ specforge/
 ├── AGENTS.md                        # Universal cross-agent repository instructions
 ├── CLAUDE.md                        # Claude Code entry pointer & local setup guide
 ├── extension.yml                    # GitHub Spec Kit extension manifest (v3.0.0)
-├── commands/                        # Spec Kit extension commands (speckit.factory.run, speckit.factory.init)
+├── commands/                        # Spec Kit extension commands (speckit.specforge.run, speckit.specforge.init)
 ├── assets/
 │   ├── brand/                       # Master SVGs, light/dark lockups, favicons, social preview & BRAND.md
 │   └── screenshots/                 # Adaptive light/dark dashboard & artifact inspector previews
 ├── skills/
-│   └── factory/                     # Canonical Open Agent Skill (agentskills.io / npx skills)
+│   └── specforge/                   # Canonical Open Agent Skill (/specforge via agentskills.io / npx skills)
 │       ├── SKILL.md                 # Cross-agent full-SDLC orchestrator + Agent Runtime Adapter
 │       ├── references/
 │       │   ├── board-schema.md      # Canonical board.json state machine, config.json & recovery spec
@@ -436,8 +436,8 @@ specforge/
 ### Further Reading
 
 - **[`factory/README.md`](factory/README.md)** — Concise 3–5 minute operational guide embedded into every bootstrapped repository.
-- **[`skills/factory/SKILL.md`](skills/factory/SKILL.md)** — Complete orchestrator workflow, invariants, and Agent Runtime Adapter.
-- **[`skills/factory/references/board-schema.md`](skills/factory/references/board-schema.md)** — Full `board.json` schema, `config.json` options, and state-machine specification.
+- **[`skills/specforge/SKILL.md`](skills/specforge/SKILL.md)** — Complete orchestrator workflow, invariants, and Agent Runtime Adapter.
+- **[`skills/specforge/references/board-schema.md`](skills/specforge/references/board-schema.md)** — Full `board.json` schema, `config.json` options, and state-machine specification.
 - **[`.specify/memory/constitution.md`](.specify/memory/constitution.md)** — Project-wide engineering & quality governance principles.
 - **[`assets/brand/BRAND.md`](assets/brand/BRAND.md)** — Logo lockups, colour palette, clear space, and brand usage guidelines.
 
@@ -452,17 +452,17 @@ SpecForge ships with a zero-dependency `unittest` suite and automated integrity 
 python -m unittest discover -s tests -v
 
 # Verify template sync, script syntax, board JSON hygiene, 12 role contracts & dashboard JS syntax
-python skills/factory/scripts/check_integrity.py --root .
+python skills/specforge/scripts/check_integrity.py --root .
 
 # Dry-run factory environment detection & Agent Readiness doctor
-python skills/factory/scripts/init_factory.py --target . --check-only --doctor
+python skills/specforge/scripts/init_factory.py --target . --check-only --doctor
 ```
 
 > **Template Sync Rule**: When updating the dashboard, operational README, lessons template, or starter constitution, keep these four pairs identical (enforced by `check_integrity.py` in CI):
-> - `skills/factory/assets/dashboard.html` == `factory/dashboard.html`
-> - `skills/factory/assets/README.md` == `factory/README.md`
-> - `skills/factory/assets/lessons.md` == `factory/lessons.md`
-> - `skills/factory/assets/constitution.md` == `.specify/memory/constitution.md`
+> - `skills/specforge/assets/dashboard.html` == `factory/dashboard.html`
+> - `skills/specforge/assets/README.md` == `factory/README.md`
+> - `skills/specforge/assets/lessons.md` == `factory/lessons.md`
+> - `skills/specforge/assets/constitution.md` == `.specify/memory/constitution.md`
 
 ---
 

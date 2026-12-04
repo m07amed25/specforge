@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-INTEGRITY_SCRIPT = REPO_ROOT / "skills" / "factory" / "scripts" / "check_integrity.py"
+INTEGRITY_SCRIPT = REPO_ROOT / "skills" / "specforge" / "scripts" / "check_integrity.py"
 
 
 class TestIntegrity(unittest.TestCase):

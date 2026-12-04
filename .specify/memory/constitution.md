@@ -6,9 +6,9 @@
 Every engineering job delivered by this factory MUST match its work track with disciplined upfront artifacts before editing production code:
 - **Feature track**: MUST progress through GitHub Spec Kit's native Spec-Driven Development lifecycle:
   `Specify` -> `Clarify` -> `Plan` -> `Checklist` *(when applicable)* -> `Tasks` -> `Analyze` -> `Implement` (using the repository's configured Spec Kit command separator from `.specify/integration.json`). Canonical specs live exclusively in `specs/<job-id>/` and are never duplicated into `factory/jobs/`.
-- **Bugfix track (`/factory fix`)**: MUST reproduce the defect and isolate root cause in `factory/jobs/<job-id>/rca.md`, then write a failing regression test BEFORE applying the minimal fix.
-- **Refactor track (`/factory refactor`)**: MUST document preserved invariants and establish green characterization tests BEFORE restructuring code.
-- **Quick / Hotfix track (`/factory quick`)**: Keeps scope minimal, focused, and verified by targeted tests + independent review.
+- **Bugfix track (`/specforge fix`)**: MUST reproduce the defect and isolate root cause in `factory/jobs/<job-id>/rca.md`, then write a failing regression test BEFORE applying the minimal fix.
+- **Refactor track (`/specforge refactor`)**: MUST document preserved invariants and establish green characterization tests BEFORE restructuring code.
+- **Quick / Hotfix track (`/specforge quick`)**: Keeps scope minimal, focused, and verified by targeted tests + independent review.
 
 ### II. Single Board Writer and Strict Write Boundaries
 `factory/board.json` is the canonical durable orchestration state. **Only the factory orchestrator may write to `factory/board.json` (via `scripts/board.py` atomic writes).**
@@ -41,7 +41,7 @@ All job work occurs on dedicated `factory/<job-id>` branches (or isolated `git w
 - NEVER force-push, hard-reset, or destructively clean a working tree.
 - NEVER assume `main` as the default branch; detect it from Git metadata.
 - Commit job reports cleanly on `factory/<job-id>` before merging or pushing a Pull Request (`deliveryMode: "pr"`), and commit updated `factory/board.json`, `factory/backlog.md`, and `factory/lessons.md` on `<DEFAULT_BRANCH>` after merge.
-- Merges or PR delivery happen ONLY after all reviewers `PASS` AND the approver outputs `APPROVE` AND programmatic checks pass, OR after explicit human risk review and confirmation via `/factory approve <job-id>`.
+- Merges or PR delivery happen ONLY after all reviewers `PASS` AND the approver outputs `APPROVE` AND programmatic checks pass, OR after explicit human risk review and confirmation via `/specforge approve <job-id>`.
 
 ### VI. Minimalism, Portability & Compounding Memory
 Prefer portable agent skills, native Spec Kit commands, zero-dependency Python 3 standard-library scripts, Markdown, JSON, and vanilla HTML/CSS/JavaScript.

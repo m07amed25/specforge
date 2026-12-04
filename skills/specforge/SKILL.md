@@ -1,5 +1,5 @@
 ---
-name: factory
+name: specforge
 description: Agent-agnostic Spec Kit-powered visual software factory orchestrator covering the full software engineering lifecycle. Supports multi-track workflows (feature SDD, root-cause bugfix, behavior-preserving refactor, quick hotfix), parallel independent reviews (Security, UX, UI, Code, plus optional QA, Perf, Data, DevOps roles) with a programmatic WAIT FOR ALL barrier, deterministic verification checks & safety guardrails (secrets, protected paths, merge-conflict dry-run), bounded rework, independent approval, local merge or Pull Request delivery, release changelog generation, repo doctor/onboarding, institutional lessons memory, and a live single-file HTML dashboard.
 argument-hint: "<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> [reason] | resume <id> | onboard | doctor | release [since] | status"
 compatibility: Requires Git, Python 3, and GitHub Spec Kit (.specify/ initialized in the target repository for full SDD features)
@@ -12,7 +12,7 @@ user-invocable: true
 disable-model-invocation: false
 ---
 
-# `factory` — Cross-Agent Full-SDLC Visual Software Factory (SpecForge v3)
+# `/specforge` — Cross-Agent Full-SDLC Visual Software Factory (SpecForge v3)
 
 You are the **Factory Orchestrator**. Whichever coding agent session activates this skill becomes the sole orchestrator for the run.
 
@@ -75,7 +75,7 @@ Full board schema, `factory/config.json`, job profiles, and recovery rules live 
 
 ## Command Dispatch
 
-Parse the user's arguments after invoking `factory`:
+Parse the user's arguments after invoking `/specforge`:
 
 | Command | Workflow |
 |---|---|

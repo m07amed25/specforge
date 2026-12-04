@@ -1,28 +1,28 @@
 # AGENTS.md — Universal Agent Instructions
 
 This repository is **SpecForge** — a **cross-agent Full-SDLC Spec Kit–Powered Visual Software Factory** packaged simultaneously as:
-1. **Open Agent Skill (`agentskills.io` / `npx skills`)**: `skills/factory/` (canonical single source of truth).
+1. **Open Agent Skill (`agentskills.io` / `npx skills`)**: `skills/specforge/` (canonical single source of truth — invoked as `/specforge`).
 2. **GitHub Spec Kit Extension (`specify extension add`)**: `extension.yml` + `commands/`.
 3. **Working Local Factory Instance**: `factory/`, `.specify/`, and `.claude/`.
 
 ## Canonical Architecture
 
-- `skills/factory/SKILL.md` — Agent-agnostic full-SDLC orchestrator skill (`feature`, `fix`, `refactor`, `quick`, `next`, `approve`, `rework`, `cancel`, `resume`, `onboard`/`doctor`, `release`, `status`).
-- `skills/factory/references/roles/*.md` — 12 portable role playbooks (`spec-coordinator`, `bug-investigator`, `builder`, `reviewer-security`, `reviewer-ux`, `reviewer-ui`, `reviewer-code`, `reviewer-qa`, `reviewer-perf`, `reviewer-data`, `reviewer-devops`, `approver`).
-- `skills/factory/references/board-schema.md` — Canonical `factory/board.json` state machine, `factory/config.json` schema (`roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`), and recovery rules.
-- `skills/factory/scripts/init_factory.py` — Zero-dependency Python 3 bootstrapper, Spec Kit / Git / stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer.
-- `skills/factory/scripts/board.py` — Zero-dependency Python 3 sole-writer CLI for atomic `factory/board.json` transitions, worktree resolution, job profiles, checks/review/decision gates, PR tracking, cancellation, backlog management, changelog generation, and on-disk recovery.
-- `skills/factory/scripts/validate_round.py` — Zero-dependency Python 3 `WAIT FOR ALL` anti-rubber-stamp review barrier and `decision.md` validator (branch/worktree-aware `--check-freshness`, `--validate-decision`).
-- `skills/factory/scripts/run_checks.py` — Zero-dependency Python 3 deterministic verification runner, hardcoded secret scanner, protected-path guardrail, and non-destructive `git merge-tree` conflict dry-run (`checks.json` + `checks.md`).
-- `skills/factory/scripts/serve_dashboard.py` — Zero-dependency localhost HTTP server for `dashboard.html` with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`.
-- `skills/factory/scripts/check_integrity.py` — Repository integrity checker (template sync, Python script compilation, `node --check` on dashboard JS, board JSON schema, all 12 role contracts).
-- `skills/factory/assets/` — Self-contained `dashboard.html`, `board.json`, `backlog.md`, `lessons.md`, `constitution.md`, and `README.md` templates.
-- `extension.yml` + `commands/` — GitHub Spec Kit extension wrapping `skills/factory/` for all 30+ Spec Kit agent integrations.
+- `skills/specforge/SKILL.md` — Agent-agnostic full-SDLC orchestrator skill (`/specforge`: `feature`, `fix`, `refactor`, `quick`, `next`, `approve`, `rework`, `cancel`, `resume`, `onboard`/`doctor`, `release`, `status`).
+- `skills/specforge/references/roles/*.md` — 12 portable role playbooks (`spec-coordinator`, `bug-investigator`, `builder`, `reviewer-security`, `reviewer-ux`, `reviewer-ui`, `reviewer-code`, `reviewer-qa`, `reviewer-perf`, `reviewer-data`, `reviewer-devops`, `approver`).
+- `skills/specforge/references/board-schema.md` — Canonical `factory/board.json` state machine, `factory/config.json` schema (`roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`), and recovery rules.
+- `skills/specforge/scripts/init_factory.py` — Zero-dependency Python 3 bootstrapper, Spec Kit / Git / stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer.
+- `skills/specforge/scripts/board.py` — Zero-dependency Python 3 sole-writer CLI for atomic `factory/board.json` transitions, worktree resolution, job profiles, checks/review/decision gates, PR tracking, cancellation, backlog management, changelog generation, and on-disk recovery.
+- `skills/specforge/scripts/validate_round.py` — Zero-dependency Python 3 `WAIT FOR ALL` anti-rubber-stamp review barrier and `decision.md` validator (branch/worktree-aware `--check-freshness`, `--validate-decision`).
+- `skills/specforge/scripts/run_checks.py` — Zero-dependency Python 3 deterministic verification runner, hardcoded secret scanner, protected-path guardrail, and non-destructive `git merge-tree` conflict dry-run (`checks.json` + `checks.md`).
+- `skills/specforge/scripts/serve_dashboard.py` — Zero-dependency localhost HTTP server for `dashboard.html` with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`.
+- `skills/specforge/scripts/check_integrity.py` — Repository integrity checker (template sync, Python script compilation, `node --check` on dashboard JS, board JSON schema, all 12 role contracts).
+- `skills/specforge/assets/` — Self-contained `dashboard.html`, `board.json`, `backlog.md`, `lessons.md`, `constitution.md`, and `README.md` templates.
+- `extension.yml` + `commands/` — GitHub Spec Kit extension wrapping `skills/specforge/` for all 30+ Spec Kit agent integrations.
 - `tests/` + `.github/workflows/ci.yml` — Zero-dependency `unittest` suite and cross-OS CI verification.
 
 ## Non-Negotiable Factory Rules
 
-1. **Sole Board Writer (Programmatic)**: Only the orchestrator writes `factory/board.json`, using `skills/factory/scripts/board.py` (UTF-8 without BOM, atomic replace, transition & `start-round` guards).
+1. **Sole Board Writer (Programmatic)**: Only the orchestrator writes `factory/board.json`, using `skills/specforge/scripts/board.py` (UTF-8 without BOM, atomic replace, transition & `start-round` guards).
 2. **Track-Appropriate Upfront Rigor**: Feature tracks use native Spec Kit (`specs/<job-id>/`); bugfixes use root-cause-first `rca.md` + failing regression tests; refactors establish characterization tests first.
 3. **Programmatic WAIT FOR ALL, Checks & Approval Gates**: Run `run_checks.py`, `board.py record-round --check-freshness`, and `validate_round.py --validate-decision --check-freshness`.
 4. **Bounded Rework, Conflict Precedence & Lessons Memory**: Respect profile/config `maxRounds`, resolve reviewer disagreements in `config.conflictPrecedence` order (`Constitution > Security > Spec > Code > UX > UI`), and capture recurring rework lessons in `factory/lessons.md`.
@@ -32,13 +32,13 @@ This repository is **SpecForge** — a **cross-agent Full-SDLC Spec Kit–Powere
 
 When updating templates or factory workflow:
 - Keep these four pairs byte-identical (enforced by `check_integrity.py`):
-  - `skills/factory/assets/dashboard.html` == `factory/dashboard.html`
-  - `skills/factory/assets/README.md` == `factory/README.md`
-  - `skills/factory/assets/lessons.md` == `factory/lessons.md`
-  - `skills/factory/assets/constitution.md` == `.specify/memory/constitution.md`
+  - `skills/specforge/assets/dashboard.html` == `factory/dashboard.html`
+  - `skills/specforge/assets/README.md` == `factory/README.md`
+  - `skills/specforge/assets/lessons.md` == `factory/lessons.md`
+  - `skills/specforge/assets/constitution.md` == `.specify/memory/constitution.md`
 - Run the full verification suite:
   ```bash
   python -m unittest discover -s tests -v
-  python skills/factory/scripts/check_integrity.py --root .
-  python skills/factory/scripts/init_factory.py --target . --check-only --doctor
+  python skills/specforge/scripts/check_integrity.py --root .
+  python skills/specforge/scripts/init_factory.py --target . --check-only --doctor
   ```

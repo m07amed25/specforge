@@ -29,7 +29,7 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Run repository integrity checks
-        run: python skills/factory/scripts/check_integrity.py --root .
+        run: python skills/specforge/scripts/check_integrity.py --root .
 
       - name: Verify init_factory check-only and doctor
-        run: python skills/factory/scripts/init_factory.py --target . --check-only --doctor
+        run: python skills/specforge/scripts/init_factory.py --target . --check-only --doctor

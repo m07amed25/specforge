@@ -11,10 +11,10 @@ $ARGUMENTS
 ## Execution
 
 1. Locate `init_factory.py` (check in order):
-   - `.specify/extensions/factory/skills/factory/scripts/init_factory.py`
-   - `.agents/skills/factory/scripts/init_factory.py`
-   - `~/.agents/skills/factory/scripts/init_factory.py`
-   - `skills/factory/scripts/init_factory.py`
+   - `.specify/extensions/specforge/skills/specforge/scripts/init_factory.py`
+   - `.agents/skills/specforge/scripts/init_factory.py`
+   - `~/.agents/skills/specforge/scripts/init_factory.py`
+   - `skills/specforge/scripts/init_factory.py`
 2. Run (using `python3` on macOS/Linux or `python` on Windows):
    ```bash
    python3 "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor || python "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor

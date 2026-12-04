@@ -1,4 +1,4 @@
-"""Unit & integration tests for skills/factory/scripts/serve_dashboard.py."""
+"""Unit & integration tests for skills/specforge/scripts/serve_dashboard.py."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = REPO_ROOT / "skills" / "factory" / "scripts"
+SCRIPTS_DIR = REPO_ROOT / "skills" / "specforge" / "scripts"
 INIT_SCRIPT = SCRIPTS_DIR / "init_factory.py"
 BOARD_SCRIPT = SCRIPTS_DIR / "board.py"
 

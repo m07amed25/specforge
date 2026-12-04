@@ -1727,9 +1727,9 @@
 
       function renderEscalationBlock(job) {
         if (job.stage !== 'needs-human') return '';
-        const approveCmd = '/factory approve ' + job.id;
-        const reworkCmd = '/factory rework ' + job.id + ' <describe fix>';
-        const cancelCmd = '/factory cancel ' + job.id;
+        const approveCmd = '/specforge approve ' + job.id;
+        const reworkCmd = '/specforge rework ' + job.id + ' <describe fix>';
+        const cancelCmd = '/specforge cancel ' + job.id;
         const reason = job.escalationReason || 'Escalated for human review.';
         return '<div class="escalation-note">' +
           '<strong>Human intervention required:</strong> ' + escapeHtml(reason) +
@@ -1908,11 +1908,11 @@
               '<div class="analytics-card"><h3>Reviewer Rework Trigger Rate</h3><div class="bar-list">' + roleRows + '</div></div>' +
               '<div class="analytics-card"><h3>Average Stage Duration</h3><div class="bar-list">' + stageRows + '</div></div>' +
               '<div class="analytics-card"><h3>Jobs by Engineering Track</h3><div class="bar-list">' + trackRows + '</div></div>' +
-              '<div class="analytics-card"><h3>Quick Factory Commands</h3><div class="cmd-strip" style="justify-content:flex-start;">' +
-                '<button type="button" class="btn btn-sm" data-copy-cmd="/factory fix ">Copy: /factory fix</button>' +
-                '<button type="button" class="btn btn-sm" data-copy-cmd="/factory refactor ">Copy: /factory refactor</button>' +
-                '<button type="button" class="btn btn-sm" data-copy-cmd="/factory doctor">Copy: /factory doctor</button>' +
-                '<button type="button" class="btn btn-sm" data-copy-cmd="/factory release">Copy: /factory release</button>' +
+              '<div class="analytics-card"><h3>Quick SpecForge Commands</h3><div class="cmd-strip" style="justify-content:flex-start;">' +
+                '<button type="button" class="btn btn-sm" data-copy-cmd="/specforge fix ">Copy: /specforge fix</button>' +
+                '<button type="button" class="btn btn-sm" data-copy-cmd="/specforge refactor ">Copy: /specforge refactor</button>' +
+                '<button type="button" class="btn btn-sm" data-copy-cmd="/specforge doctor">Copy: /specforge doctor</button>' +
+                '<button type="button" class="btn btn-sm" data-copy-cmd="/specforge release">Copy: /specforge release</button>' +
               '</div></div>' +
             '</div>' +
           '</section>';
@@ -1941,7 +1941,7 @@
 
         if (items.length === 0) {
           el.jobsContainer.innerHTML =
-            '<div class="state-card"><h2>Backlog is empty</h2><p>Add unchecked items (<code>- [ ] Feature title</code>) to <code>factory/backlog.md</code> and run <code>/factory next</code>.</p></div>';
+            '<div class="state-card"><h2>Backlog is empty</h2><p>Add unchecked items (<code>- [ ] Feature title</code>) to <code>factory/backlog.md</code> and run <code>/specforge next</code>.</p></div>';
           return;
         }
 
@@ -1962,7 +1962,7 @@
           '<section class="backlog-panel">' +
             '<div class="backlog-header">' +
               '<div><h2>Factory Backlog (<code>factory/backlog.md</code>)</h2><span class="meta-item">' + queued.length + ' queued &middot; ' + completed.length + ' completed</span></div>' +
-              '<button type="button" class="btn btn-sm" data-copy-cmd="/factory next">Copy: /factory next</button>' +
+              '<button type="button" class="btn btn-sm" data-copy-cmd="/specforge next">Copy: /specforge next</button>' +
             '</div>' +
             '<ul class="backlog-list">' + listHtml + '</ul>' +
           '</section>';
@@ -2009,10 +2009,10 @@
             '<h2>No factory jobs yet</h2>' +
             '<p>Start a feature, root-cause bugfix, refactor, or quick task in your coding agent and this board will update automatically.</p>' +
             '<div class="cmd-strip">' +
-            '<span class="cmd-chip">/factory Add API rate limiting</span>' +
-            '<span class="cmd-chip">/factory fix Login timeout on retry</span>' +
-            '<span class="cmd-chip">/factory doctor</span>' +
-            '<span class="cmd-chip">/factory next</span>' +
+            '<span class="cmd-chip">/specforge Add API rate limiting</span>' +
+            '<span class="cmd-chip">/specforge fix Login timeout on retry</span>' +
+            '<span class="cmd-chip">/specforge doctor</span>' +
+            '<span class="cmd-chip">/specforge next</span>' +
             '</div></div>';
           return;
         }
@@ -2256,7 +2256,7 @@
             el.artifactPane.innerHTML =
               '<div class="artifact-meta"><strong>' + escapeHtml(item.label) + '</strong><span class="artifact-path">' + escapeHtml(item.repoPath) + '</span></div>' +
               '<div class="artifact-empty"><strong>Live Git Diff requires the SpecForge server</strong>' +
-              '<p>Launch with <code>python3 skills/factory/scripts/serve_dashboard.py --target .</code> to inspect live Git diffs and active worktree artifacts inline.</p></div>';
+              '<p>Launch with <code>python3 skills/specforge/scripts/serve_dashboard.py --target .</code> to inspect live Git diffs and active worktree artifacts inline.</p></div>';
           }
           return;
         }
@@ -2268,7 +2268,7 @@
 
         if (!result.ok) {
           const rootHint = item.isSpec
-            ? '<p>If you started the HTTP server inside <code>factory/</code>, browsers cannot traverse above the server root to <code>../specs/</code>. Serve from the repository root (<code>python3 skills/factory/scripts/serve_dashboard.py</code> or <code>python3 -m http.server</code>) to read Spec Kit artifacts inline.</p>'
+            ? '<p>If you started the HTTP server inside <code>factory/</code>, browsers cannot traverse above the server root to <code>../specs/</code>. Serve from the repository root (<code>python3 skills/specforge/scripts/serve_dashboard.py</code> or <code>python3 -m http.server</code>) to read Spec Kit artifacts inline.</p>'
             : '<p>This report has not been generated yet for this job or round.</p>';
           el.artifactPane.innerHTML =
             '<div class="artifact-meta"><strong>' + escapeHtml(item.label) + '</strong><span class="artifact-path">' + escapeHtml(item.repoPath) + '</span></div>' +

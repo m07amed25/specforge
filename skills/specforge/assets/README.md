@@ -30,29 +30,29 @@ flowchart LR
 
 ### 1. Run Any Engineering Workflow
 
-Open any compatible coding agent (Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf, Cline, etc.) in this repository and invoke `/factory` (or `/speckit-factory-run` / `/speckit.factory.run`):
+Open any compatible coding agent (Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf, Cline, etc.) in this repository and invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 
 | Command | Action |
 |---|---|
-| `/factory Add API rate limiting` | Full Spec Kit SDD → build → `run_checks.py` → parallel reviews → approval → merge or PR |
-| `/factory fix Login timeout on retry` | Root-cause-first bugfix: reproduce → `rca.md` → failing regression test → minimal fix → review → deliver |
-| `/factory refactor Extract auth middleware` | Behavior-preserving refactor: characterization tests first → incremental refactor → review → deliver |
-| `/factory quick Bump timeout to 30s` | Fast track for small chores/hotfixes with targeted tests & fast review profile |
-| `/factory next` | Pulls the first eligible `- [ ]` item from `factory/backlog.md` (honoring `[depends: <id>]` & `[bugfix]`/`[refactor]`/`[quick]` tags) |
-| `/factory doctor` / `/factory onboard` | Inspects stack, auto-discovers lint/typecheck/test/build commands, and scores Agent Readiness (0–100) |
-| `/factory status` / `/factory resume <id>` | Prints board summary and runs worktree-aware crash recovery (`board.py recover`) |
-| `/factory rework <id> <note>` | Logs timestamped rework notes, resumes `builder-<id>`, re-runs checks, and runs a fresh review round |
-| `/factory approve <id>` | Surfaces every unresolved risk from a `needs-human` job and delivers only after explicit confirmation |
-| `/factory cancel <id> [reason]` | Cancels a non-merged job cleanly and preserves its audit trail |
-| `/factory release [since]` | Generates grouped Markdown release notes / `CHANGELOG.md` from merged jobs |
+| `/specforge Add API rate limiting` | Full Spec Kit SDD → build → `run_checks.py` → parallel reviews → approval → merge or PR |
+| `/specforge fix Login timeout on retry` | Root-cause-first bugfix: reproduce → `rca.md` → failing regression test → minimal fix → review → deliver |
+| `/specforge refactor Extract auth middleware` | Behavior-preserving refactor: characterization tests first → incremental refactor → review → deliver |
+| `/specforge quick Bump timeout to 30s` | Fast track for small chores/hotfixes with targeted tests & fast review profile |
+| `/specforge next` | Pulls the first eligible `- [ ]` item from `factory/backlog.md` (honoring `[depends: <id>]` & `[bugfix]`/`[refactor]`/`[quick]` tags) |
+| `/specforge doctor` / `/specforge onboard` | Inspects stack, auto-discovers lint/typecheck/test/build commands, and scores Agent Readiness (0–100) |
+| `/specforge status` / `/specforge resume <id>` | Prints board summary and runs worktree-aware crash recovery (`board.py recover`) |
+| `/specforge rework <id> <note>` | Logs timestamped rework notes, resumes `builder-<id>`, re-runs checks, and runs a fresh review round |
+| `/specforge approve <id>` | Surfaces every unresolved risk from a `needs-human` job and delivers only after explicit confirmation |
+| `/specforge cancel <id> [reason]` | Cancels a non-merged job cleanly and preserves its audit trail |
+| `/specforge release [since]` | Generates grouped Markdown release notes / `CHANGELOG.md` from merged jobs |
 
 ### 2. Launch the Live Dashboard
 
 Use the zero-dependency SpecForge dashboard launcher (serves from repo root, transparently reads active worktree artifacts, and enables the **Live Git Diff** tab):
 
 ```bash
-python3 skills/factory/scripts/serve_dashboard.py --target .
-# On Windows: python skills/factory/scripts/serve_dashboard.py --target .
+python3 skills/specforge/scripts/serve_dashboard.py --target .
+# On Windows: python skills/specforge/scripts/serve_dashboard.py --target .
 # Open http://127.0.0.1:8000/factory/dashboard.html
 ```
 

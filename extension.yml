@@ -1,7 +1,7 @@
 schema_version: "1.0"
 
 extension:
-  id: factory
+  id: specforge
   name: "SpecForge — Full-SDLC Spec Kit Visual Software Factory"
   version: "3.0.0"
   description: "Agent-agnostic Spec Kit-powered visual software factory covering features, bugfixes, refactors, hotfixes, parallel specialist reviews, WAIT FOR ALL barrier, deterministic checks & secret/protected-path guardrails, local merge or PR delivery, release notes, and a live HTML dashboard."
@@ -16,16 +16,16 @@ requires:
 
 provides:
   commands:
-    - name: speckit.factory.run
-      file: commands/speckit.factory.run.md
+    - name: speckit.specforge.run
+      file: commands/speckit.specforge.run.md
       description: "Run SpecForge (<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> | resume <id> | onboard | doctor | release | status)"
-    - name: speckit.factory.init
-      file: commands/speckit.factory.init.md
+    - name: speckit.specforge.init
+      file: commands/speckit.specforge.init.md
       description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, lessons.md, README.md) and inspect Git, Spec Kit, and Agent Readiness (--doctor)"
 
 tags:
-  - "factory"
   - "specforge"
+  - "factory"
   - "orchestration"
   - "review"
   - "sdlc"

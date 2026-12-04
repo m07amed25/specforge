@@ -2,7 +2,7 @@
 
 `factory/board.json` is the canonical durable orchestration state for the Spec Kit–Powered Visual Software Factory.
 
-**Sole Writer Invariant**: ONLY the `/factory` orchestrator may write to `factory/board.json`, using `scripts/board.py` (which writes UTF-8 without BOM atomically via `factory/board.json.tmp` -> JSON validation -> `os.replace`). Subagents and review passes MUST NEVER modify `factory/board.json`.
+**Sole Writer Invariant**: ONLY the `/specforge` orchestrator may write to `factory/board.json`, using `scripts/board.py` (which writes UTF-8 without BOM atomically via `factory/board.json.tmp` -> JSON validation -> `os.replace`). Subagents and review passes MUST NEVER modify `factory/board.json`.
 
 ## Schema (Version 1 — Fully Backward-Compatible with v1/v2/v3)
 

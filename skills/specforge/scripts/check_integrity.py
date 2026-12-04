@@ -78,6 +78,8 @@ def check_dashboard_js(root: Path, failures: list[str], checks: list[str]) -> No
         failures.append("factory/dashboard.html still contains duplicate renderedHash cache bug")
     if '<button type="button" class="\' + cardCls' in html:
         failures.append("factory/dashboard.html uses invalid <button> wrapper for job cards")
+    if re.search(r"/factory\s", html):
+        failures.append("factory/dashboard.html contains deprecated '/factory ' command copy (use '/specforge ')")
 
     m = re.search(r"<script>([\s\S]*?)</script>", html)
     if not m:
@@ -104,7 +106,7 @@ def check_dashboard_js(root: Path, failures: list[str], checks: list[str]) -> No
 
 
 def check_board_json(root: Path, failures: list[str], checks: list[str]) -> None:
-    for rel in ("factory/board.json", "skills/factory/assets/board.json"):
+    for rel in ("factory/board.json", "skills/specforge/assets/board.json"):
         p = root / rel
         if not p.is_file():
             failures.append(f"Missing {rel}")
@@ -125,11 +127,11 @@ def check_board_json(root: Path, failures: list[str], checks: list[str]) -> None
 
 
 def check_scripts(root: Path, failures: list[str], checks: list[str]) -> None:
-    scripts_dir = root / "skills" / "factory" / "scripts"
+    scripts_dir = root / "skills" / "specforge" / "scripts"
     for fname in REQUIRED_SCRIPTS:
         p = scripts_dir / fname
         if not p.is_file():
-            failures.append(f"Missing factory script: {p}")
+            failures.append(f"Missing SpecForge script: {p}")
             continue
         try:
             py_compile.compile(str(p), doraise=True)
@@ -139,7 +141,17 @@ def check_scripts(root: Path, failures: list[str], checks: list[str]) -> None:
 
 
 def check_roles_and_portable_assets(root: Path, failures: list[str], checks: list[str]) -> None:
-    roles_dir = root / "skills" / "factory" / "references" / "roles"
+    canonical_skill = root / "skills" / "specforge" / "SKILL.md"
+    if not canonical_skill.is_file():
+        failures.append("Missing canonical skill: skills/specforge/SKILL.md")
+    else:
+        skill_text = canonical_skill.read_text(encoding="utf-8")
+        if not re.search(r"^name:\s*['\"]?specforge['\"]?\s*$", skill_text, re.MULTILINE):
+            failures.append("skills/specforge/SKILL.md frontmatter must declare 'name: specforge'")
+        else:
+            checks.append("skill:skills/specforge/SKILL.md")
+
+    roles_dir = root / "skills" / "specforge" / "references" / "roles"
     for fname in REQUIRED_ROLES:
         p = roles_dir / fname
         if not p.is_file():
@@ -158,7 +170,7 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
                 failures.append("Missing APPROVE/ESCALATE contract in approver.md")
         checks.append(f"role:{fname}")
 
-    for rel in ("skills/factory/assets/README.md", "skills/factory/assets/constitution.md", "skills/factory/assets/lessons.md"):
+    for rel in ("skills/specforge/assets/README.md", "skills/specforge/assets/constitution.md", "skills/specforge/assets/lessons.md"):
         p = root / rel
         if not p.is_file():
             failures.append(f"Missing portable asset: {rel}")
@@ -166,16 +178,20 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
         text = p.read_text(encoding="utf-8")
         if "Open Claude Code" in text or "native Claude Code skills" in text:
             failures.append(f"Portable asset {rel} contains Claude-Code-only instructions")
+        elif re.search(r"/factory\s", text):
+            failures.append(f"Portable asset {rel} contains deprecated '/factory ' command (use '/specforge ')")
         else:
             checks.append(f"portable:{rel}")
 
-    claude_wrapper = root / ".claude" / "skills" / "factory" / "SKILL.md"
+    claude_wrapper = root / ".claude" / "skills" / "specforge" / "SKILL.md"
     if claude_wrapper.is_file():
         wrapper_text = claude_wrapper.read_text(encoding="utf-8")
-        if "skills/factory/SKILL.md" not in wrapper_text:
-            failures.append(".claude/skills/factory/SKILL.md should delegate to canonical skills/factory/SKILL.md")
+        if "skills/specforge/SKILL.md" not in wrapper_text:
+            failures.append(".claude/skills/specforge/SKILL.md should delegate to canonical skills/specforge/SKILL.md")
         else:
-            checks.append("wrapper:.claude/skills/factory/SKILL.md")
+            checks.append("wrapper:.claude/skills/specforge/SKILL.md")
+    else:
+        failures.append("Missing Claude Code wrapper: .claude/skills/specforge/SKILL.md")
 
 
 def main() -> int:
@@ -187,10 +203,10 @@ def main() -> int:
     failures: list[str] = []
     checks: list[str] = []
 
-    check_file_sync(root, "factory/dashboard.html", "skills/factory/assets/dashboard.html", failures, checks)
-    check_file_sync(root, "factory/README.md", "skills/factory/assets/README.md", failures, checks)
-    check_file_sync(root, "factory/lessons.md", "skills/factory/assets/lessons.md", failures, checks)
-    check_file_sync(root, ".specify/memory/constitution.md", "skills/factory/assets/constitution.md", failures, checks)
+    check_file_sync(root, "factory/dashboard.html", "skills/specforge/assets/dashboard.html", failures, checks)
+    check_file_sync(root, "factory/README.md", "skills/specforge/assets/README.md", failures, checks)
+    check_file_sync(root, "factory/lessons.md", "skills/specforge/assets/lessons.md", failures, checks)
+    check_file_sync(root, ".specify/memory/constitution.md", "skills/specforge/assets/constitution.md", failures, checks)
     check_dashboard_js(root, failures, checks)
     check_board_json(root, failures, checks)
     check_scripts(root, failures, checks)
