@@ -4,12 +4,14 @@ See [`AGENTS.md`](AGENTS.md) for universal cross-agent instructions and package 
 
 ## Repository Layout
 
-- `.claude/skills/factory/SKILL.md` — `/factory` orchestrator skill (sole writer of `factory/board.json`).
+- `.claude/skills/factory/SKILL.md` — Thin Claude Code wrapper delegating to canonical `skills/factory/SKILL.md` (single source of truth).
+- `skills/factory/scripts/` — Zero-dependency Python 3 CLIs: `init_factory.py`, `board.py`, `validate_round.py`, and `check_integrity.py`.
 - `.claude/skills/speckit-*/SKILL.md` — Native GitHub Spec Kit v1.4.3 skills installed via `specify init`.
 - `.claude/agents/` — Specialized subagents (`spec-coordinator`, `builder`, `reviewer-security`, `reviewer-ux`, `reviewer-ui`, `reviewer-code`, `approver`).
 - `.specify/` — Spec Kit v1.4.3 templates, PowerShell scripts (`.specify/scripts/powershell/`), and project constitution (`.specify/memory/constitution.md`).
 - `specs/<job-id>/` — Canonical Spec Kit feature artifacts (`spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/`, `checklists/`). Created on demand per feature.
-- `factory/` — Durable factory state (`board.json`), backlog (`backlog.md`), self-contained dashboard (`dashboard.html`), docs (`README.md`), and per-job orchestration reports (`jobs/<job-id>/`).
+- `factory/` — Durable factory state (`board.json`), backlog (`backlog.md`), optional `config.json`, self-contained dashboard (`dashboard.html`), docs (`README.md`), and per-job orchestration reports (`jobs/<job-id>/`).
+- `tests/` — Zero-dependency Python `unittest` suite covering all factory scripts and repository integrity.
 
 ## Installed GitHub Spec Kit Integration
 
@@ -38,6 +40,6 @@ See [`AGENTS.md`](AGENTS.md) for universal cross-agent instructions and package 
 - **OS / Shell**: Windows / PowerShell (Python 3.12, Node.js, Git, and `specify` CLI available).
 - **Repository Checks**: Because application code may be added over time via `/factory`, agents MUST inspect the repo root before running checks (e.g., `package.json` scripts, `pyproject.toml`/`pytest`, `go.mod`/`go test`, etc.) and run whatever test, lint, type-check, and build commands exist.
 - **Factory Integrity Checks**:
-  - Validate `factory/board.json` is valid JSON matching the board schema in `factory/README.md`.
-  - Validate `factory/dashboard.html` inline script syntax with `node --check`.
+  - Run `python -m unittest discover -s tests -v`
+  - Run `python skills/factory/scripts/check_integrity.py --root .` (validates template sync, `board.json`, role contracts, and `node --check` on inline dashboard JS)
   - Serve dashboard from repo root (`python -m http.server` -> `http://localhost:8000/factory/dashboard.html`) or from `factory/` (`cd factory && python -m http.server`).

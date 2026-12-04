@@ -120,10 +120,9 @@ flowchart TD
 |---|---|
 | **Zero Agent Lock-In** | Auto-adapts to Claude Code (`Agent` + `SendMessage`), Antigravity (`invoke_subagent` + `send_message`), native subagents, or strict isolated single-role passes — and auto-detects `.specify/integration.json` separators (`-` vs `.`) and script types (`ps`/`sh`/`py`). |
 | **Native Spec Kit Only** | Never duplicates or fakes Spec Kit artifacts. Canonical `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, `contracts/`, and `checklists/` stay strictly in `specs/<job-id>/`. |
-| **Programmatic `WAIT FOR ALL`** | `scripts/validate_round.py` verifies all four review files exist and start with `VERDICT: PASS` or `VERDICT: CHANGES` before any state transition — missing or malformed reviews are never treated as `PASS`. |
-| **Sole Board Writer** | Only the orchestrator writes `factory/board.json` (atomic UTF-8 without BOM). Reviewers and the approver are read-only on codebase and specs. |
-| **Bounded Rework & Escalation** | Maximum **2** review rounds. Resumes the same named `builder-<job-id>` on rework; escalates unresolved security, correctness, or merge issues to `needs-human`. |
-| **Git Safety First** | Never discards uncommitted user changes, never force-pushes, detects your default branch dynamically, and aborts cleanly on merge conflicts. |
+| **Programmatic State & `WAIT FOR ALL`** | `scripts/board.py` enforces sole-writer atomic JSON writes, transition guards, metrics, and recovery; `scripts/validate_round.py` enforces anti-rubber-stamp evidence sections, freshness checks, `PASS (N/A)` support, and `--validate-decision`. |
+| **Configurable & Bounded Rework** | Respects `config.maxRounds` (default **2**), custom reviewer roles via optional `factory/config.json`, conflict precedence (`Constitution > Security > Spec > Code > UX > UI`), and resumes the same named `builder-<job-id>` on rework. |
+| **Independent Approval & Git Safety** | Approver independently re-runs repository checks before `APPROVE`; orchestrator isolates parallel jobs with `git worktree`, separates dirty user vs. factory files, commits reports on `factory/<job-id>`, and commits updated `board.json` + `backlog.md` on `<DEFAULT_BRANCH>` after merge. |
 
 ---
 
@@ -150,7 +149,7 @@ flowchart TD
 
 ## Live Visual Dashboard
 
-`factory/dashboard.html` is a **single self-contained HTML/CSS/JS file** with zero build steps, zero frameworks, and zero CDNs. It polls `board.json` every 5 seconds, renders the 9-stage workflow pipeline and independent per-round Security/UX/UI/Code verdict chips, and includes an XSS-safe Markdown viewer for all `specs/` and `factory/jobs/` artifacts.
+`factory/dashboard.html` is a **single self-contained HTML/CSS/JS file** with zero build steps, zero frameworks, and zero CDNs. It diffs `board.json` every 5 seconds for zero-flicker updates, supports automatic/toggleable dark mode, displays the live `backlog.md` queue, renders task progress & elapsed duration, provides one-click copyable escalation commands, loads custom roles from optional `factory/config.json`, and includes an XSS-safe Markdown viewer for all `specs/` and `factory/jobs/` artifacts (including `rework-note.md`).
 
 ```bash
 # Recommended: serve from repository root (loads both specs/ and factory/jobs/ inline)
@@ -179,10 +178,14 @@ specforge/
 │       │   ├── board-schema.md      # Canonical board.json state machine & recovery rules
 │       │   └── roles/               # 7 portable role playbooks (spec-coordinator, builder, 4 reviewers, approver)
 │       ├── scripts/
-│       │   ├── init_factory.py      # Zero-dep Python 3 repo bootstrapper & Spec Kit detector
-│       │   └── validate_round.py    # Zero-dep Python 3 WAIT FOR ALL barrier validator
+│       │   ├── init_factory.py      # Zero-dep Python 3 repo bootstrapper & Spec Kit/config detector
+│       │   ├── board.py             # Zero-dep Python 3 sole-writer state-machine CLI & recovery
+│       │   ├── validate_round.py    # Zero-dep Python 3 WAIT FOR ALL & decision gate validator
+│       │   └── check_integrity.py   # Repo sync, role contract, and dashboard JS verifier
 │       └── assets/                  # dashboard.html, board.json, backlog.md, constitution.md, README.md
-├── .claude/                         # Local Claude Code skills & 7 specialized subagents
+├── tests/                           # Zero-dep Python unittest suite (scripts & integrity checks)
+├── .github/workflows/ci.yml         # Cross-OS GitHub Actions CI (Linux + Windows)
+├── .claude/                         # Thin Claude Code wrapper & 7 specialized subagents
 ├── .specify/                        # Local GitHub Spec Kit v1.4.3 installation & constitution
 └── factory/                         # Ready-to-run local factory board, backlog, dashboard & docs
 ```
