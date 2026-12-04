@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Software Factory — Live Board</title>
+  <style>
+    :root {
+      --bg: #f8f9fb;
+      --surface: #ffffff;
+      --surface-subtle: #f3f5f8;
+      --surface-hover: #f9fafc;
+      --border: #e5e8ef;
+      --border-strong: #d2d8e4;
+      --text: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+
+      --accent: #2563eb;
+      --accent-soft: #eff6ff;
+      --accent-border: #bfdbfe;
+
+      --pass-text: #065f46;
+      --pass-bg: #ecfdf5;
+      --pass-border: #a7f3d0;
+      --pass-dot: #10b981;
+
+      --changes-text: #92400e;
+      --changes-bg: #fffbeb;
+      --changes-border: #fde68a;
+      --changes-dot: #f59e0b;
+
+      --danger-text: #991b1b;
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --danger-dot: #ef4444;
+
+      --pending-text: #4b5563;
+      --pending-bg: #f3f4f6;
+      --pending-border: #e5e7eb;
+      --pending-dot: #9ca3af;
+
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --shadow-sm: 0 1px 2px rgba(17, 24, 39, 0.05);
+      --shadow-md: 0 6px 20px rgba(17, 24, 39, 0.07);
+      --shadow-lg: 0 20px 50px rgba(17, 24, 39, 0.16);
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button, input {
+      font-family: inherit;
+      font-size: inherit;
+    }
+
+    /* Layout */
+    .shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px 24px 64px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 9px;
+      background: #111827;
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.02em;
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+    }
+
+    .brand p {
+      margin: 2px 0 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--pass-dot);
+      flex-shrink: 0;
+    }
+
+    .pulse-dot.paused { background: var(--pending-dot); }
+    .pulse-dot.error { background: var(--danger-dot); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease;
+    }
+
+    .btn:hover { background: var(--surface-subtle); }
+    .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .kpi-value {
+      font-size: 24px;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      line-height: 1.1;
+    }
+
+    .kpi-value.accent { color: var(--accent); }
+    .kpi-value.pass { color: var(--pass-text); }
+    .kpi-value.danger { color: var(--danger-text); }
+    .kpi-value.warn { color: var(--changes-text); }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .filter-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 4px;
+    }
+
+    .filter-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 5px 11px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .filter-btn.active {
+      background: #111827;
+      color: #ffffff;
+    }
+
+    .filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    .search-input {
+      min-width: 240px;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* Alert / Error Banner */
+    .banner {
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      margin-bottom: 18px;
+      border: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      font-size: 13px;
+    }
+
+    .banner strong { display: block; margin-bottom: 4px; }
+    .banner code {
+      font-family: var(--font-mono);
+      background: rgba(153, 27, 27, 0.08);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+    }
+
+    /* Job Cards */
+    .jobs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .job-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 18px 20px;
+      box-shadow: var(--shadow-sm);
+      cursor: pointer;
+      transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+      text-align: left;
+      width: 100%;
+    }
+
+    .job-card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+    }
+
+    .job-card:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .job-card.escalated {
+      border-left: 4px solid var(--danger-dot);
+    }
+
+    .job-card.merged {
+      border-left: 4px solid var(--pass-dot);
+    }
+
+    .job-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .job-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .job-id {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .job-title {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 620;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .job-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px;
+      margin-top: 6px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    .meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .meta-mono {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .badges-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Status Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .badge.stage-active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .badge.stage-rework {
+      background: var(--changes-bg);
+      color: var(--changes-text);
+      border-color: var(--changes-border);
+    }
+
+    .badge.stage-merged, .badge.decision-approve {
+      background: var(--pass-bg);
+      color: var(--pass-text);
+      border-color: var(--pass-border);
+    }
+
+    .badge.stage-human, .badge.decision-escalate {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border-color: var(--danger-border);
+    }
+
+    .badge.decision-pending {
+      background: var(--pending-bg);
+      color: var(--pending-text);
+      border-color: var(--pending-border);
+    }
+
+    /* Pipeline Stepper */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(9, minmax(72px, 1fr));
+      gap: 4px;
+      padding: 12px 10px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+      overflow-x: auto;
+    }
+
+    .pipe-step {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      position: relative;
+      min-width: 68px;
+    }
+
+    .pipe-step:not(:last-child)::after {
+      content: "";
+      position: absolute;
+      top: 9px;
+      left: calc(50% + 10px);
+      right: calc(-50% + 10px);
+      height: 2px;
+      background: var(--border-strong);
+      z-index: 0;
+    }
+
+    .pipe-step.done:not(:last-child)::after {
+      background: var(--pass-dot);
+    }
+
+    .pipe-node {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 10px;
+      font-weight: 700;
+      z-index: 1;
+      border: 2px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text-muted);
+    }
+
+    .pipe-step.done .pipe-node {
+      background: var(--pass-dot);
+      border-color: var(--pass-dot);
+      color: #ffffff;
+    }
+
+    .pipe-step.current .pipe-node {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+    }
+
+    .pipe-step.rework .pipe-node {
+      background: var(--changes-dot);
+      border-color: var(--changes-dot);
+      color: #ffffff;
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
+    }
+
+    .pipe-step.blocked .pipe-node {
+      background: var(--danger-dot);
+      border-color: var(--danger-dot);
+      color: #ffffff;
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.18);
+    }
+
+    .pipe-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .pipe-step.done .pipe-label { color: var(--text-secondary); }
+    .pipe-step.current .pipe-label { color: var(--accent); font-weight: 650; }
+    .pipe-step.rework .pipe-label { color: var(--changes-text); font-weight: 650; }
+    .pipe-step.blocked .pipe-label { color: var(--danger-text); font-weight: 650; }
+
+    /* Review Rounds & Chips */
+    .reviews-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .review-round-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .round-tag {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      min-width: 76px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex: 1;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 550;
+      border: 1px solid var(--pending-border);
+      background: var(--pending-bg);
+      color: var(--pending-text);
+    }
+
+    .chip.pass {
+      background: var(--pass-bg);
+      border-color: var(--pass-border);
+      color: var(--pass-text);
+    }
+
+    .chip.changes {
+      background: var(--changes-bg);
+      border-color: var(--changes-border);
+      color: var(--changes-text);
+    }
+
+    .chip-role { font-weight: 600; }
+    .chip-verdict {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      opacity: 0.92;
+    }
+
+    .escalation-note {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      color: var(--danger-text);
+      font-size: 12.5px;
+    }
+
+    /* Empty & Loading States */
+    .state-card {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-lg);
+      padding: 48px 24px;
+      text-align: center;
+      color: var(--text-secondary);
+    }
+
+    .state-card h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--text);
+    }
+
+    .state-card p {
+      margin: 0 auto 14px;
+      max-width: 520px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+
+    .cmd-strip {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .cmd-chip {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    /* Detail Drawer / Modal */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.45);
+      display: none;
+      justify-content: flex-end;
+      z-index: 1000;
+    }
+
+    .drawer-backdrop.open { display: flex; }
+
+    .drawer {
+      width: min(920px, 100vw);
+      height: 100vh;
+      background: var(--surface);
+      box-shadow: var(--shadow-lg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .drawer-header {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      background: var(--surface);
+    }
+
+    .drawer-header h2 {
+      margin: 4px 0 6px;
+      font-size: 17px;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+    }
+
+    .close-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-secondary);
+      font-size: 18px;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .close-btn:hover { background: var(--surface-subtle); color: var(--text); }
+
+    .drawer-summary {
+      padding: 14px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+
+    .drawer-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      min-height: 0;
+    }
+
+    .artifact-nav {
+      border-right: 1px solid var(--border);
+      padding: 14px 12px;
+      overflow-y: auto;
+      background: #fbfcfe;
+    }
+
+    .nav-group-label {
+      font-size: 11px;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      padding: 8px 8px 4px;
+      margin-top: 6px;
+    }
+
+    .nav-group-label:first-child { margin-top: 0; }
+
+    .nav-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      text-align: left;
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      cursor: pointer;
+      margin-bottom: 2px;
+    }
+
+    .nav-item:hover { background: var(--surface-subtle); color: var(--text); }
+    .nav-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-pill {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    .nav-pill.pass { background: var(--pass-bg); color: var(--pass-text); }
+    .nav-pill.changes { background: var(--changes-bg); color: var(--changes-text); }
+    .nav-pill.escalate { background: var(--danger-bg); color: var(--danger-text); }
+
+    .artifact-pane {
+      padding: 20px 24px 36px;
+      overflow-y: auto;
+      background: var(--surface);
+    }
+
+    .artifact-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .artifact-path {
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      background: var(--surface-subtle);
+      padding: 3px 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+
+    /* Safe Rendered Markdown */
+    .md-content {
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--text);
+      word-break: break-word;
+    }
+
+    .md-content h1 { font-size: 20px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .md-content h2 { font-size: 16px; margin: 20px 0 8px; }
+    .md-content h3 { font-size: 14.5px; margin: 16px 0 6px; }
+    .md-content h4 { font-size: 13.5px; margin: 14px 0 4px; }
+    .md-content p { margin: 0 0 10px; }
+    .md-content ul, .md-content ol { margin: 0 0 12px; padding-left: 22px; }
+    .md-content li { margin-bottom: 4px; }
+    .md-content hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
+    .md-content blockquote {
+      margin: 10px 0;
+      padding: 8px 14px;
+      border-left: 3px solid var(--border-strong);
+      background: var(--surface-subtle);
+      color: var(--text-secondary);
+      border-radius: 0 6px 6px 0;
+    }
+    .md-content code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface-subtle);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .md-content pre {
+      background: #111827;
+      color: #f9fafb;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
+      overflow-x: auto;
+      margin: 10px 0 14px;
+    }
+    .md-content pre code {
+      background: transparent;
+      border: none;
+      padding: 0;
+      color: inherit;
+    }
+    .md-content table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0 16px;
+      font-size: 12.5px;
+    }
+    .md-content th, .md-content td {
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      text-align: left;
+    }
+    .md-content th {
+      background: var(--surface-subtle);
+      font-weight: 600;
+    }
+    .md-content a { color: var(--accent); text-decoration: underline; }
+
+    .md-verdict {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      margin-bottom: 14px;
+      border: 1px solid transparent;
+    }
+    .md-verdict.pass { background: var(--pass-bg); color: var(--pass-text); border-color: var(--pass-border); }
+    .md-verdict.changes { background: var(--changes-bg); color: var(--changes-text); border-color: var(--changes-border); }
+    .md-verdict.escalate { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+
+    .md-check {
+      display: inline-block;
+      width: 15px;
+      font-weight: 700;
+      margin-right: 4px;
+    }
+    .md-check.checked { color: var(--pass-dot); }
+    .md-check.unchecked { color: var(--text-muted); }
+
+    .artifact-empty {
+      padding: 28px 18px;
+      border-radius: var(--radius-md);
+      background: var(--surface-subtle);
+      border: 1px dashed var(--border-strong);
+      color: var(--text-secondary);
+      font-size: 13px;
+    }
+    .artifact-empty code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: var(--surface);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .drawer-body { grid-template-columns: 1fr; }
+      .artifact-nav {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        max-height: 190px;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .shell { padding: 16px 14px 48px; }
+      .search-input { width: 100%; min-width: 0; }
+      .job-card { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">SF</div>
+        <div>
+          <h1>Spec Kit Software Factory</h1>
+          <p>Specify &rarr; Clarify &rarr; Plan &rarr; Tasks &rarr; Analyze &rarr; Implement &rarr; Review &rarr; Approve &rarr; Merge</p>
+        </div>
+      </div>
+      <div class="controls">
+        <div class="sync-pill" id="syncStatus" role="status" aria-live="polite">
+          <span class="pulse-dot" id="syncDot"></span>
+          <span id="syncText">Connecting to board.json&hellip;</span>
+        </div>
+        <button type="button" class="btn" id="togglePollBtn" aria-pressed="false">Pause polling</button>
+        <button type="button" class="btn" id="refreshBtn">Refresh</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="Factory summary metrics">
+      <div class="kpi-card"><div class="kpi-label">Total Jobs</div><div class="kpi-value" id="kpiTotal">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">In Progress</div><div class="kpi-value accent" id="kpiActive">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">In Review / Rework</div><div class="kpi-value warn" id="kpiReview">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Needs Human</div><div class="kpi-value danger" id="kpiHuman">0</div></div>
+      <div class="kpi-card"><div class="kpi-label">Merged</div><div class="kpi-value pass" id="kpiMerged">0</div></div>
+    </section>
+
+    <section class="toolbar" aria-label="Job filters">
+      <div class="filter-group" role="tablist" aria-label="Filter jobs by status">
+        <button type="button" class="filter-btn active" data-filter="all" role="tab" aria-selected="true">All</button>
+        <button type="button" class="filter-btn" data-filter="active" role="tab" aria-selected="false">Active</button>
+        <button type="button" class="filter-btn" data-filter="needs-human" role="tab" aria-selected="false">Needs Human</button>
+        <button type="button" class="filter-btn" data-filter="merged" role="tab" aria-selected="false">Merged</button>
+      </div>
+      <input type="search" class="search-input" id="searchInput" placeholder="Filter by ID, title, or branch&hellip;" aria-label="Filter jobs" />
+    </section>
+
+    <div id="errorBanner" class="banner" hidden role="alert"></div>
+    <main id="jobsContainer" class="jobs-list" aria-live="polite"></main>
+  </div>
+
+  <!-- Job Detail Slide-Over Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer" id="drawerPanel">
+      <div class="drawer-header">
+        <div>
+          <div class="job-title-row">
+            <span class="job-id" id="drawerJobId"></span>
+            <span id="drawerStageBadge"></span>
+            <span id="drawerDecisionBadge"></span>
+          </div>
+          <h2 id="drawerTitle"></h2>
+          <div class="job-meta" id="drawerMeta"></div>
+        </div>
+        <button type="button" class="close-btn" id="drawerCloseBtn" aria-label="Close job details">&times;</button>
+      </div>
+      <div class="drawer-summary" id="drawerSummary"></div>
+      <div class="drawer-body">
+        <nav class="artifact-nav" id="artifactNav" aria-label="Job artifacts"></nav>
+        <section class="artifact-pane" id="artifactPane" aria-live="polite"></section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const POLL_INTERVAL_MS = 5000;
+      const BOARD_URL = './board.json';
+      const REVIEW_ROLES = [
+        { key: 'security', label: 'Security' },
+        { key: 'ux', label: 'UX' },
+        { key: 'ui', label: 'UI' },
+        { key: 'code', label: 'Code' }
+      ];
+
+      const PIPELINE_STEPS = [
+        { key: 'specify', label: 'Specify' },
+        { key: 'clarify', label: 'Clarify' },
+        { key: 'plan', label: 'Plan' },
+        { key: 'tasks', label: 'Tasks' },
+        { key: 'analyze', label: 'Analyze' },
+        { key: 'implement', label: 'Implement' },
+        { key: 'review', label: 'Review' },
+        { key: 'approve', label: 'Approve' },
+        { key: 'merge', label: 'Merge' }
+      ];
+
+      const STAGE_TO_PIPELINE_INDEX = {
+        specifying: 0,
+        clarifying: 1,
+        planning: 2,
+        tasks: 3,
+        analyzing: 4,
+        implementing: 5,
+        review: 6,
+        rework: 6,
+        approving: 7,
+        merging: 8,
+        merged: 9
+      };
+
+      const SDD_PHASE_TO_INDEX = {
+        specify: 0,
+        clarify: 1,
+        plan: 2,
+        checklist: 2,
+        tasks: 3,
+        analyze: 4,
+        implement: 5
+      };
+
+      const state = {
+        board: null,
+        loading: true,
+        error: null,
+        polling: true,
+        timerId: null,
+        filter: 'all',
+        search: '',
+        selectedJobId: null,
+        selectedArtifactKey: null,
+        lastSync: null
+      };
+
+      const el = {
+        syncDot: document.getElementById('syncDot'),
+        syncText: document.getElementById('syncText'),
+        togglePollBtn: document.getElementById('togglePollBtn'),
+        refreshBtn: document.getElementById('refreshBtn'),
+        kpiTotal: document.getElementById('kpiTotal'),
+        kpiActive: document.getElementById('kpiActive'),
+        kpiReview: document.getElementById('kpiReview'),
+        kpiHuman: document.getElementById('kpiHuman'),
+        kpiMerged: document.getElementById('kpiMerged'),
+        errorBanner: document.getElementById('errorBanner'),
+        jobsContainer: document.getElementById('jobsContainer'),
+        searchInput: document.getElementById('searchInput'),
+        drawerBackdrop: document.getElementById('drawerBackdrop'),
+        drawerCloseBtn: document.getElementById('drawerCloseBtn'),
+        drawerJobId: document.getElementById('drawerJobId'),
+        drawerTitle: document.getElementById('drawerTitle'),
+        drawerStageBadge: document.getElementById('drawerStageBadge'),
+        drawerDecisionBadge: document.getElementById('drawerDecisionBadge'),
+        drawerMeta: document.getElementById('drawerMeta'),
+        drawerSummary: document.getElementById('drawerSummary'),
+        artifactNav: document.getElementById('artifactNav'),
+        artifactPane: document.getElementById('artifactPane')
+      };
+
+      function escapeHtml(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function sanitizeHref(rawUrl) {
+        const trimmed = String(rawUrl || '').trim();
+        if (!trimmed) return null;
+        if (/^(https?:\/\/|mailto:|#|\/|\.\.?\/)/i.test(trimmed)) return trimmed;
+        if (/^[a-zA-Z0-9][a-zA-Z0-9._/\-#?=&]*$/.test(trimmed)) return trimmed;
+        return null;
+      }
+
+      function renderInlineMarkdown(escapedText) {
+        // Input MUST already be HTML-escaped.
+        const codeTokens = [];
+        let out = escapedText.replace(/`([^`]+)`/g, function (_, code) {
+          const idx = codeTokens.length;
+          codeTokens.push('<code>' + code + '</code>');
+          return '\u0000CODE' + idx + '\u0000';
+        });
+
+        // Links [label](url)
+        out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, url) {
+          const decodedUrl = url.replace(/&amp;/g, '&');
+          const safe = sanitizeHref(decodedUrl);
+          if (!safe) return label;
+          return '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
+        });
+
+        out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+        out = out.replace(/(^|[^\*])\*([^\*]+)\*(?!\*)/g, '$1<em>$2</em>');
+
+        out = out.replace(/\u0000CODE(\d+)\u0000/g, function (_, i) {
+          return codeTokens[Number(i)];
+        });
+        return out;
+      }
+
+      function renderSafeMarkdown(markdown) {
+        const cleaned = String(markdown || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+        const lines = cleaned.split('\n');
+        const html = [];
+        let i = 0;
+        const tableSepRe = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+
+        // Highlight line-1 verdict / decision badges
+        if (lines.length > 0) {
+          const first = lines[0].trim();
+          if (first === 'VERDICT: PASS' || first === 'APPROVE') {
+            html.push('<div class="md-verdict pass">' + escapeHtml(first) + '</div>');
+            i = 1;
+          } else if (first === 'VERDICT: CHANGES') {
+            html.push('<div class="md-verdict changes">' + escapeHtml(first) + '</div>');
+            i = 1;
+          } else if (first === 'ESCALATE') {
+            html.push('<div class="md-verdict escalate">' + escapeHtml(first) + '</div>');
+            i = 1;
+          }
+        }
+
+        let inUl = false;
+        let inOl = false;
+
+        function closeLists() {
+          if (inUl) { html.push('</ul>'); inUl = false; }
+          if (inOl) { html.push('</ol>'); inOl = false; }
+        }
+
+        while (i < lines.length) {
+          const line = lines[i];
+
+          // Fenced code blocks
+          if (/^\s*```/.test(line)) {
+            closeLists();
+            const codeLines = [];
+            i++;
+            while (i < lines.length && !/^\s*```/.test(lines[i])) {
+              codeLines.push(escapeHtml(lines[i]));
+              i++;
+            }
+            if (i < lines.length) i++;
+            html.push('<pre><code>' + codeLines.join('\n') + '</code></pre>');
+            continue;
+          }
+
+          // Blank line
+          if (!line.trim()) {
+            closeLists();
+            i++;
+            continue;
+          }
+
+          // Horizontal rule
+          if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) {
+            closeLists();
+            html.push('<hr />');
+            i++;
+            continue;
+          }
+
+          // Headings
+          const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+          if (headingMatch) {
+            closeLists();
+            const level = headingMatch[1].length;
+            html.push('<h' + level + '>' + renderInlineMarkdown(escapeHtml(headingMatch[2].trim())) + '</h' + level + '>');
+            i++;
+            continue;
+          }
+
+          // Blockquote
+          if (/^\s*>\s?/.test(line)) {
+            closeLists();
+            const quoteLines = [];
+            while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+              quoteLines.push(renderInlineMarkdown(escapeHtml(lines[i].replace(/^\s*>\s?/, ''))));
+              i++;
+            }
+            html.push('<blockquote>' + quoteLines.join('<br />') + '</blockquote>');
+            continue;
+          }
+
+          // Markdown table
+          if (
+            line.indexOf('|') !== -1 &&
+            i + 1 < lines.length &&
+            tableSepRe.test(lines[i + 1])
+          ) {
+            closeLists();
+            const splitRow = function (row) {
+              return row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); });
+            };
+            const headers = splitRow(line);
+            i += 2;
+            const bodyRows = [];
+            while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') !== -1) {
+              bodyRows.push(splitRow(lines[i]));
+              i++;
+            }
+            let tableHtml = '<table><thead><tr>' +
+              headers.map(function (h) { return '<th>' + renderInlineMarkdown(escapeHtml(h)) + '</th>'; }).join('') +
+              '</tr></thead><tbody>';
+            bodyRows.forEach(function (r) {
+              tableHtml += '<tr>' +
+                headers.map(function (_, idx) { return '<td>' + renderInlineMarkdown(escapeHtml(r[idx] || '')) + '</td>'; }).join('') +
+                '</tr>';
+            });
+            tableHtml += '</tbody></table>';
+            html.push(tableHtml);
+            continue;
+          }
+
+          // Unordered list (including task checkboxes)
+          const ulMatch = line.match(/^\s*[-*]\s+(.+)$/);
+          if (ulMatch) {
+            if (inOl) { html.push('</ol>'); inOl = false; }
+            if (!inUl) { html.push('<ul>'); inUl = true; }
+            let itemText = ulMatch[1];
+            const checkMatch = itemText.match(/^\[([ xX])\]\s+(.+)$/);
+            if (checkMatch) {
+              const done = checkMatch[1].toLowerCase() === 'x';
+              const icon = done ? '<span class="md-check checked">&#10003;</span>' : '<span class="md-check unchecked">&#9744;</span>';
+              html.push('<li>' + icon + renderInlineMarkdown(escapeHtml(checkMatch[2])) + '</li>');
+            } else {
+              html.push('<li>' + renderInlineMarkdown(escapeHtml(itemText)) + '</li>');
+            }
+            i++;
+            continue;
+          }
+
+          // Ordered list
+          const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+          if (olMatch) {
+            if (inUl) { html.push('</ul>'); inUl = false; }
+            if (!inOl) { html.push('<ol>'); inOl = true; }
+            html.push('<li>' + renderInlineMarkdown(escapeHtml(olMatch[1])) + '</li>');
+            i++;
+            continue;
+          }
+
+          // Paragraph
+          closeLists();
+          const paraLines = [];
+          while (
+            i < lines.length &&
+            lines[i].trim() &&
+            !/^\s*```/.test(lines[i]) &&
+            !/^#{1,4}\s+/.test(lines[i]) &&
+            !/^\s*[-*]\s+/.test(lines[i]) &&
+            !/^\s*\d+\.\s+/.test(lines[i]) &&
+            !/^\s*>\s?/.test(lines[i]) &&
+            !/^\s*(---+|\*\*\*+)\s*$/.test(lines[i]) &&
+            !(lines[i].indexOf('|') !== -1 && i + 1 < lines.length && tableSepRe.test(lines[i + 1]))
+          ) {
+            paraLines.push(renderInlineMarkdown(escapeHtml(lines[i])));
+            i++;
+          }
+          html.push('<p>' + paraLines.join(' ') + '</p>');
+        }
+
+        closeLists();
+        return html.join('\n');
+      }
+
+      function formatTime(isoString) {
+        if (!isoString) return 'Unknown';
+        const dt = new Date(isoString);
+        if (isNaN(dt.getTime())) return isoString;
+        const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+        if (diffSec < 60 && diffSec >= 0) return 'just now';
+        if (diffSec < 3600 && diffSec >= 0) return Math.floor(diffSec / 60) + 'm ago';
+        if (diffSec < 86400 && diffSec >= 0) return Math.floor(diffSec / 3600) + 'h ago';
+        return dt.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+
+      function getStageBadgeClass(stage) {
+        if (stage === 'merged') return 'stage-merged';
+        if (stage === 'needs-human') return 'stage-human';
+        if (stage === 'rework') return 'stage-rework';
+        return 'stage-active';
+      }
+
+      function getDecisionBadgeClass(decision) {
+        if (decision === 'APPROVE') return 'decision-approve';
+        if (decision === 'ESCALATE') return 'decision-escalate';
+        return 'decision-pending';
+      }
+
+      function getBlockedPipelineIndex(job) {
+        if (job.decision === 'ESCALATE') return 7;
+        if (job.escalationReason && /merge|conflict/i.test(job.escalationReason)) return 8;
+        if ((job.round || 0) >= 1) return 6;
+        if (job.sddPhase && Object.prototype.hasOwnProperty.call(SDD_PHASE_TO_INDEX, job.sddPhase)) {
+          return SDD_PHASE_TO_INDEX[job.sddPhase];
+        }
+        return 6;
+      }
+
+      function renderPipeline(job) {
+        const isEscalated = job.stage === 'needs-human';
+        const isRework = job.stage === 'rework';
+        const activeIndex = isEscalated
+          ? getBlockedPipelineIndex(job)
+          : (Object.prototype.hasOwnProperty.call(STAGE_TO_PIPELINE_INDEX, job.stage)
+              ? STAGE_TO_PIPELINE_INDEX[job.stage]
+              : 0);
+
+        return '<div class="pipeline" aria-label="Workflow progress">' +
+          PIPELINE_STEPS.map(function (step, idx) {
+            let cls = 'pipe-step';
+            let symbol = String(idx + 1);
+            if (idx < activeIndex) {
+              cls += ' done';
+              symbol = '&#10003;';
+            } else if (idx === activeIndex) {
+              if (isEscalated) {
+                cls += ' blocked';
+                symbol = '!';
+              } else if (isRework) {
+                cls += ' rework';
+                symbol = '&#8635;';
+              } else {
+                cls += ' current';
+                symbol = '&bull;';
+              }
+            }
+            return '<div class="' + cls + '">' +
+              '<div class="pipe-node" aria-hidden="true">' + symbol + '</div>' +
+              '<div class="pipe-label">' + escapeHtml(step.label) + '</div>' +
+              '</div>';
+          }).join('') +
+          '</div>';
+      }
+
+      function getNormalizedRounds(job) {
+        if (Array.isArray(job.roundHistory) && job.roundHistory.length > 0) {
+          return job.roundHistory;
+        }
+        if ((job.round || 0) > 0 || (job.reviews && Object.keys(job.reviews).length > 0)) {
+          return [{
+            round: Math.max(1, Number(job.round) || 1),
+            reviews: job.reviews || { security: 'pending', ux: 'pending', ui: 'pending', code: 'pending' }
+          }];
+        }
+        return [{
+          round: 0,
+          reviews: job.reviews || { security: 'pending', ux: 'pending', ui: 'pending', code: 'pending' }
+        }];
+      }
+
+      function renderReviewChip(roleLabel, verdict) {
+        const norm = String(verdict || 'pending');
+        let cls = 'chip';
+        let icon = '&middot;';
+        if (norm === 'PASS') { cls += ' pass'; icon = '&#10003;'; }
+        else if (norm === 'CHANGES') { cls += ' changes'; icon = '&#9888;'; }
+        return '<span class="' + cls + '">' +
+          '<span aria-hidden="true">' + icon + '</span>' +
+          '<span class="chip-role">' + escapeHtml(roleLabel) + '</span>' +
+          '<span class="chip-verdict">' + escapeHtml(norm) + '</span>' +
+          '</span>';
+      }
+
+      function renderReviewRounds(job) {
+        const rounds = getNormalizedRounds(job);
+        return '<div class="reviews-section">' +
+          rounds.map(function (r) {
+            const label = r.round > 0 ? ('Round ' + r.round + ' / 2') : 'Reviews';
+            const map = r.reviews || {};
+            const chipsHtml = REVIEW_ROLES.map(function (role) {
+              return renderReviewChip(role.label, map[role.key] || 'pending');
+            }).join('');
+            return '<div class="review-round-row">' +
+              '<span class="round-tag">' + escapeHtml(label) + '</span>' +
+              '<div class="chips">' + chipsHtml + '</div>' +
+              '</div>';
+          }).join('') +
+          '</div>';
+      }
+
+      function updateKpis(jobs) {
+        let active = 0, review = 0, human = 0, merged = 0;
+        jobs.forEach(function (j) {
+          if (j.stage === 'merged') merged++;
+          else if (j.stage === 'needs-human') human++;
+          else {
+            active++;
+            if (j.stage === 'review' || j.stage === 'rework') review++;
+          }
+        });
+        el.kpiTotal.textContent = String(jobs.length);
+        el.kpiActive.textContent = String(active);
+        el.kpiReview.textContent = String(review);
+        el.kpiHuman.textContent = String(human);
+        el.kpiMerged.textContent = String(merged);
+      }
+
+      function matchesFilter(job) {
+        if (state.filter === 'active' && (job.stage === 'merged' || job.stage === 'needs-human')) return false;
+        if (state.filter === 'needs-human' && job.stage !== 'needs-human') return false;
+        if (state.filter === 'merged' && job.stage !== 'merged') return false;
+        if (state.search) {
+          const q = state.search.toLowerCase();
+          const hay = [job.id, job.title, job.branch, job.stage, job.sddPhase].join(' ').toLowerCase();
+          if (hay.indexOf(q) === -1) return false;
+        }
+        return true;
+      }
+
+      function renderBoard() {
+        if (state.error) {
+          el.errorBanner.hidden = false;
+          el.errorBanner.innerHTML =
+            '<strong>Unable to load <code>board.json</code></strong>' +
+            escapeHtml(state.error) +
+            '<br />Serve this dashboard over HTTP from the repository root (<code>python3 -m http.server</code> &rarr; open <code>/factory/dashboard.html</code>) or from <code>factory/</code> (<code>cd factory &amp;&amp; python3 -m http.server</code>).';
+        } else {
+          el.errorBanner.hidden = true;
+        }
+
+        if (state.loading && !state.board) {
+          el.jobsContainer.innerHTML = '<div class="state-card"><h2>Loading factory board&hellip;</h2><p>Fetching <code>board.json</code>.</p></div>';
+          return;
+        }
+
+        const jobs = (state.board && Array.isArray(state.board.jobs)) ? state.board.jobs : [];
+        updateKpis(jobs);
+
+        if (jobs.length === 0) {
+          el.jobsContainer.innerHTML =
+            '<div class="state-card">' +
+            '<h2>No factory jobs yet</h2>' +
+            '<p>Start a Spec Kit&ndash;driven feature in Claude Code and this board will update automatically as specifications, builds, parallel reviews, and approvals progress.</p>' +
+            '<div class="cmd-strip">' +
+            '<span class="cmd-chip">/factory Add API rate limiting</span>' +
+            '<span class="cmd-chip">/factory next</span>' +
+            '</div></div>';
+          return;
+        }
+
+        const filtered = jobs.filter(matchesFilter);
+        if (filtered.length === 0) {
+          el.jobsContainer.innerHTML =
+            '<div class="state-card"><h2>No matching jobs</h2><p>Adjust your stage filter or search query to view other jobs.</p></div>';
+          return;
+        }
+
+        el.jobsContainer.innerHTML = filtered.map(function (job) {
+          const cardCls = 'job-card' +
+            (job.stage === 'needs-human' ? ' escalated' : '') +
+            (job.stage === 'merged' ? ' merged' : '');
+          const roundText = 'Round ' + (job.round || 0) + ' / 2';
+          const decisionText = 'Decision: ' + (job.decision || 'pending');
+          const escHtml = (job.stage === 'needs-human' && job.escalationReason)
+            ? '<div class="escalation-note"><strong>Human intervention required:</strong> ' + escapeHtml(job.escalationReason) + '</div>'
+            : '';
+
+          return '<button type="button" class="' + cardCls + '" data-job-id="' + escapeHtml(job.id) + '">' +
+            '<div class="job-head">' +
+              '<div>' +
+                '<div class="job-title-row">' +
+                  '<span class="job-id">' + escapeHtml(job.id) + '</span>' +
+                  '<h2 class="job-title">' + escapeHtml(job.title) + '</h2>' +
+                '</div>' +
+                '<div class="job-meta">' +
+                  '<span class="meta-item">Branch: <span class="meta-mono">' + escapeHtml(job.branch || ('factory/' + job.id)) + '</span></span>' +
+                  '<span class="meta-item">SDD Phase: <span class="meta-mono">' + escapeHtml(job.sddPhase || 'specify') + '</span></span>' +
+                  '<span class="meta-item">' + escapeHtml(roundText) + '</span>' +
+                  '<span class="meta-item" title="' + escapeHtml(job.updatedAt || '') + '">Updated ' + escapeHtml(formatTime(job.updatedAt)) + '</span>' +
+                '</div>' +
+              '</div>' +
+              '<div class="badges-right">' +
+                '<span class="badge ' + getStageBadgeClass(job.stage) + '"><span class="badge-dot"></span>' + escapeHtml(job.stage) + '</span>' +
+                '<span class="badge ' + getDecisionBadgeClass(job.decision) + '">' + escapeHtml(decisionText) + '</span>' +
+              '</div>' +
+            '</div>' +
+            renderPipeline(job) +
+            renderReviewRounds(job) +
+            escHtml +
+            '</button>';
+        }).join('');
+
+        // Re-sync open drawer if a job is currently selected
+        if (state.selectedJobId) {
+          const current = jobs.find(function (j) { return j.id === state.selectedJobId; });
+          if (current) {
+            renderDrawerHeader(current);
+            renderArtifactNav(current);
+          }
+        }
+      }
+
+      function buildArtifactList(job) {
+        const specBase = '../' + (job.specDir || ('specs/' + job.id)).replace(/^\/+/, '');
+        const jobBase = './jobs/' + job.id;
+        const maxRound = Math.max(
+          Number(job.round) || 0,
+          Array.isArray(job.roundHistory) ? job.roundHistory.length : 0,
+          1
+        );
+
+        const groups = [
+          {
+            label: 'Spec Kit Artifacts',
+            items: [
+              { key: 'spec', label: 'Specification', path: specBase + '/spec.md', repoPath: 'specs/' + job.id + '/spec.md', isSpec: true },
+              { key: 'plan', label: 'Plan', path: specBase + '/plan.md', repoPath: 'specs/' + job.id + '/plan.md', isSpec: true },
+              { key: 'tasks', label: 'Tasks', path: specBase + '/tasks.md', repoPath: 'specs/' + job.id + '/tasks.md', isSpec: true },
+              { key: 'research', label: 'Research', path: specBase + '/research.md', repoPath: 'specs/' + job.id + '/research.md', isSpec: true },
+              { key: 'data-model', label: 'Data Model', path: specBase + '/data-model.md', repoPath: 'specs/' + job.id + '/data-model.md', isSpec: true },
+              { key: 'quickstart', label: 'Quickstart', path: specBase + '/quickstart.md', repoPath: 'specs/' + job.id + '/quickstart.md', isSpec: true },
+              { key: 'contracts', label: 'Contracts', path: specBase + '/contracts/README.md', repoPath: 'specs/' + job.id + '/contracts/', isSpec: true, altPaths: [specBase + '/contracts/api.md', specBase + '/contracts/openapi.yaml'] },
+              { key: 'checklist', label: 'Requirements Checklist', path: specBase + '/checklists/requirements.md', repoPath: 'specs/' + job.id + '/checklists/requirements.md', isSpec: true }
+            ]
+          },
+          {
+            label: 'Factory Job Reports',
+            items: [
+              { key: 'request', label: 'Feature Request', path: jobBase + '/request.md', repoPath: 'factory/jobs/' + job.id + '/request.md' },
+              { key: 'build', label: 'Build Report', path: jobBase + '/build.md', repoPath: 'factory/jobs/' + job.id + '/build.md' },
+              {
+                key: 'decision',
+                label: 'Final Decision',
+                path: jobBase + '/decision.md',
+                repoPath: 'factory/jobs/' + job.id + '/decision.md',
+                pill: job.decision && job.decision !== 'pending' ? job.decision : null
+              }
+            ]
+          }
+        ];
+
+        const rounds = getNormalizedRounds(job);
+        for (let r = 1; r <= maxRound; r++) {
+          const roundObj = rounds.find(function (item) { return item.round === r; });
+          const rMap = (roundObj && roundObj.reviews) ? roundObj.reviews : {};
+          groups.push({
+            label: 'Review Round ' + r,
+            items: REVIEW_ROLES.map(function (role) {
+              const v = rMap[role.key];
+              return {
+                key: 'r' + r + '-' + role.key,
+                label: role.label + ' Review',
+                path: jobBase + '/round-' + r + '/review-' + role.key + '.md',
+                repoPath: 'factory/jobs/' + job.id + '/round-' + r + '/review-' + role.key + '.md',
+                pill: (v && v !== 'pending') ? v : null
+              };
+            })
+          });
+        }
+
+        return groups;
+      }
+
+      function renderDrawerHeader(job) {
+        el.drawerJobId.textContent = job.id;
+        el.drawerTitle.textContent = job.title;
+        el.drawerStageBadge.innerHTML = '<span class="badge ' + getStageBadgeClass(job.stage) + '"><span class="badge-dot"></span>' + escapeHtml(job.stage) + '</span>';
+        el.drawerDecisionBadge.innerHTML = '<span class="badge ' + getDecisionBadgeClass(job.decision) + '">Decision: ' + escapeHtml(job.decision || 'pending') + '</span>';
+        el.drawerMeta.innerHTML =
+          '<span class="meta-item">Branch: <span class="meta-mono">' + escapeHtml(job.branch || ('factory/' + job.id)) + '</span></span>' +
+          '<span class="meta-item">Spec Dir: <span class="meta-mono">' + escapeHtml(job.specDir || ('specs/' + job.id)) + '</span></span>' +
+          '<span class="meta-item">Builder: <span class="meta-mono">' + escapeHtml(job.builderName || ('builder-' + job.id)) + '</span></span>' +
+          '<span class="meta-item">Updated: ' + escapeHtml(job.updatedAt || 'Unknown') + '</span>';
+        el.drawerSummary.innerHTML = renderPipeline(job) + renderReviewRounds(job) +
+          ((job.stage === 'needs-human' && job.escalationReason)
+            ? '<div class="escalation-note"><strong>Escalation Reason:</strong> ' + escapeHtml(job.escalationReason) + '</div>'
+            : '');
+      }
+
+      function renderArtifactNav(job) {
+        const groups = buildArtifactList(job);
+        const allItems = [];
+        const navHtml = groups.map(function (group) {
+          return '<div class="nav-group-label">' + escapeHtml(group.label) + '</div>' +
+            group.items.map(function (item) {
+              allItems.push(item);
+              const isActive = item.key === state.selectedArtifactKey;
+              let pillHtml = '';
+              if (item.pill) {
+                const pCls = item.pill === 'PASS' || item.pill === 'APPROVE'
+                  ? 'pass'
+                  : (item.pill === 'CHANGES' ? 'changes' : 'escalate');
+                pillHtml = '<span class="nav-pill ' + pCls + '">' + escapeHtml(item.pill) + '</span>';
+              }
+              return '<button type="button" class="nav-item' + (isActive ? ' active' : '') + '" data-artifact-key="' + escapeHtml(item.key) + '">' +
+                '<span>' + escapeHtml(item.label) + '</span>' + pillHtml +
+                '</button>';
+            }).join('');
+        }).join('');
+
+        if (el.artifactNav.dataset.renderedHtml !== navHtml) {
+          if (el.artifactNav.dataset.renderedHash !== navHtml) { el.artifactNav.innerHTML = navHtml; el.artifactNav.dataset.renderedHash = navHtml; }
+          el.artifactNav.dataset.renderedHtml = navHtml;
+        }
+        return allItems;
+      }
+
+      async function fetchFirstAvailable(paths) {
+        for (let i = 0; i < paths.length; i++) {
+          const p = paths[i];
+          try {
+            const res = await fetch(p, { cache: 'no-store' });
+            if (res.ok) {
+              const ct = (res.headers.get('content-type') || '').toLowerCase();
+              if (ct.indexOf('text/html') !== -1) continue;
+              const text = await res.text();
+              return { ok: true, path: p, text: text };
+            }
+          } catch (_) {
+            // Try next candidate
+          }
+        }
+        return { ok: false, path: paths[0] };
+      }
+
+      async function loadArtifact(item) {
+        state.selectedArtifactKey = item.key;
+        const navBtns = el.artifactNav.querySelectorAll('.nav-item');
+        navBtns.forEach(function (b) {
+          b.classList.toggle('active', b.getAttribute('data-artifact-key') === item.key);
+        });
+
+        el.artifactPane.innerHTML =
+          '<div class="artifact-meta"><strong>' + escapeHtml(item.label) + '</strong><span class="artifact-path">' + escapeHtml(item.repoPath) + '</span></div>' +
+          '<p style="color: var(--text-muted);">Loading artifact&hellip;</p>';
+
+        const candidates = [item.path].concat(item.altPaths || []);
+        const result = await fetchFirstAvailable(candidates);
+
+        if (state.selectedArtifactKey !== item.key) return;
+
+        if (!result.ok) {
+          const rootHint = item.isSpec
+            ? '<p>If you started the HTTP server inside <code>factory/</code>, browsers cannot traverse above the server root to <code>../specs/</code>. Serve from the repository root (<code>python3 -m http.server</code> &rarr; open <code>/factory/dashboard.html</code>) to read Spec Kit artifacts inline.</p>'
+            : '<p>This report has not been generated yet for this job or round.</p>';
+          el.artifactPane.innerHTML =
+            '<div class="artifact-meta"><strong>' + escapeHtml(item.label) + '</strong><span class="artifact-path">' + escapeHtml(item.repoPath) + '</span></div>' +
+            '<div class="artifact-empty"><strong>Artifact not available over HTTP</strong><p>Tried <code>' + escapeHtml(item.path) + '</code>.</p>' + rootHint + '</div>';
+          return;
+        }
+
+        el.artifactPane.innerHTML =
+          '<div class="artifact-meta"><strong>' + escapeHtml(item.label) + '</strong><span class="artifact-path">' + escapeHtml(item.repoPath) + '</span></div>' +
+          '<article class="md-content">' + renderSafeMarkdown(result.text) + '</article>';
+      }
+
+      function openJobDrawer(jobId) {
+        const jobs = (state.board && Array.isArray(state.board.jobs)) ? state.board.jobs : [];
+        const job = jobs.find(function (j) { return j.id === jobId; });
+        if (!job) return;
+
+        state.selectedJobId = jobId;
+        state.selectedArtifactKey = 'build';
+        renderDrawerHeader(job);
+        const items = renderArtifactNav(job);
+
+        el.drawerBackdrop.hidden = false;
+        el.drawerBackdrop.classList.add('open');
+        el.drawerCloseBtn.focus();
+
+        const initial = items.find(function (it) { return it.key === 'build'; }) || items[0];
+        if (initial) loadArtifact(initial);
+      }
+
+      function closeDrawer() {
+        state.selectedJobId = null;
+        state.selectedArtifactKey = null;
+        el.drawerBackdrop.classList.remove('open');
+        el.drawerBackdrop.hidden = true;
+      }
+
+      function updateSyncIndicator() {
+        el.syncDot.className = 'pulse-dot' + (state.error ? ' error' : (!state.polling ? ' paused' : ''));
+        if (state.error) {
+          el.syncText.textContent = 'Sync error';
+        } else if (!state.polling) {
+          el.syncText.textContent = 'Polling paused';
+        } else if (state.lastSync) {
+          el.syncText.textContent = 'Live \u00b7 synced ' + state.lastSync.toLocaleTimeString();
+        } else {
+          el.syncText.textContent = 'Live \u00b7 polling every 5s';
+        }
+      }
+
+      async function fetchBoard() {
+        try {
+          const res = await fetch(BOARD_URL + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!res.ok) throw new Error('HTTP ' + res.status + ' while requesting ' + BOARD_URL);
+          const data = await res.json();
+          if (!data || !Array.isArray(data.jobs)) {
+            throw new Error('board.json must be a JSON object containing a "jobs" array.');
+          }
+          state.board = data;
+          state.error = null;
+          state.loading = false;
+          state.lastSync = new Date();
+        } catch (err) {
+          state.error = err && err.message ? err.message : 'Failed to fetch board.json';
+          state.loading = false;
+        }
+        updateSyncIndicator();
+        renderBoard();
+      }
+
+      function startPolling() {
+        stopPolling();
+        state.polling = true;
+        el.togglePollBtn.textContent = 'Pause polling';
+        el.togglePollBtn.setAttribute('aria-pressed', 'false');
+        state.timerId = window.setInterval(fetchBoard, POLL_INTERVAL_MS);
+        updateSyncIndicator();
+      }
+
+      function stopPolling() {
+        if (state.timerId !== null) {
+          window.clearInterval(state.timerId);
+          state.timerId = null;
+        }
+        state.polling = false;
+        el.togglePollBtn.textContent = 'Resume polling';
+        el.togglePollBtn.setAttribute('aria-pressed', 'true');
+        updateSyncIndicator();
+      }
+
+      // Event listeners
+      el.refreshBtn.addEventListener('click', fetchBoard);
+      el.togglePollBtn.addEventListener('click', function () {
+        if (state.polling) stopPolling();
+        else { fetchBoard(); startPolling(); }
+      });
+
+      document.querySelectorAll('.filter-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          state.filter = btn.getAttribute('data-filter');
+          document.querySelectorAll('.filter-btn').forEach(function (b) {
+            const active = b === btn;
+            b.classList.toggle('active', active);
+            b.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          renderBoard();
+        });
+      });
+
+      el.searchInput.addEventListener('input', function () {
+        state.search = el.searchInput.value.trim();
+        renderBoard();
+      });
+
+      el.jobsContainer.addEventListener('click', function (ev) {
+        const card = ev.target.closest('.job-card');
+        if (!card) return;
+        const jobId = card.getAttribute('data-job-id');
+        if (jobId) openJobDrawer(jobId);
+      });
+
+      el.artifactNav.addEventListener('click', function (ev) {
+        const btn = ev.target.closest('.nav-item');
+        if (!btn || !state.selectedJobId || !state.board) return;
+        const job = state.board.jobs.find(function (j) { return j.id === state.selectedJobId; });
+        if (!job) return;
+        const key = btn.getAttribute('data-artifact-key');
+        const groups = buildArtifactList(job);
+        for (let g = 0; g < groups.length; g++) {
+          const found = groups[g].items.find(function (it) { return it.key === key; });
+          if (found) { loadArtifact(found); break; }
+        }
+      });
+
+      el.drawerCloseBtn.addEventListener('click', closeDrawer);
+      el.drawerBackdrop.addEventListener('click', function (ev) {
+        if (ev.target === el.drawerBackdrop) closeDrawer();
+      });
+      document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && state.selectedJobId) closeDrawer();
+      });
+
+      // Boot
+      fetchBoard();
+      startPolling();
+    })();
+  </script>
+</body>
+</html>

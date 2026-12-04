@@ -1,0 +1,32 @@
+schema_version: "1.0"
+
+extension:
+  id: factory
+  name: "SpecForge — Spec Kit Visual Software Factory"
+  version: "1.0.0"
+  description: "Agent-agnostic Spec Kit-powered visual software factory with parallel independent reviews, WAIT FOR ALL barrier, bounded rework, approval gate, and self-contained HTML dashboard."
+  category: "workflow"
+  effect: "read-write"
+  author: m07amed25
+  repository: https://github.com/m07amed25/specforge
+  license: MIT
+
+requires:
+  speckit_version: ">=1.0.0"
+
+provides:
+  commands:
+    - name: speckit.factory.run
+      file: commands/speckit.factory.run.md
+      description: "Run the SpecForge visual software factory (<feature> | next | approve <job-id> | rework <job-id> <note> | status)"
+    - name: speckit.factory.init
+      file: commands/speckit.factory.init.md
+      description: "Scaffold factory/ (board.json, dashboard.html, backlog.md, README.md) and check Git + Spec Kit readiness"
+
+tags:
+  - "factory"
+  - "specforge"
+  - "orchestration"
+  - "review"
+  - "dashboard"
+  - "workflow"

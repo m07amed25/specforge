@@ -1,0 +1,33 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Temporary & Logs
+*.log
+*.tmp
+tmp/
+temp/
+
+# Common build/dependency artifacts (safe defaults as project code grows)
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+coverage/
+
+# Local Claude session settings (keep .claude/skills/ and .claude/agents/ tracked)
+.claude/settings.local.json
