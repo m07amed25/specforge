@@ -1661,7 +1661,8 @@
 
       function parseBacklog(text) {
         const items = [];
-        const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+        const stripped = String(text || '').replace(/^\uFEFF/, '').replace(/<!--[\s\S]*?-->/g, '');
+        const lines = stripped.split(/\r?\n/);
         lines.forEach(function (ln) {
           const m = ln.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+)$/);
           if (m) {

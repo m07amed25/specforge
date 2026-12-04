@@ -50,6 +50,12 @@ class TestBoardCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_repo_with_factory(root)
+            (root / "factory" / "backlog.md").write_text(
+                "# Factory Backlog\n\n"
+                "- [ ] Add API rate limiting\n"
+                "- [ ] Improve authentication error handling\n",
+                encoding="utf-8",
+            )
             (root / "specs" / "002-old-spec").mkdir(parents=True)
             (root / "factory" / "jobs" / "004-old-job").mkdir(parents=True)
             run_cmd(["git", "branch", "factory/006-existing-branch"], root)
@@ -68,6 +74,12 @@ class TestBoardCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_repo_with_factory(root)
+            (root / "factory" / "backlog.md").write_text(
+                "# Factory Backlog\n\n"
+                "- [ ] Add API rate limiting\n"
+                "- [ ] Improve authentication error handling\n",
+                encoding="utf-8",
+            )
 
             # Create job
             proc = run_cmd(
@@ -265,6 +277,12 @@ class TestBoardCLI(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_repo_with_factory(root)
+            (root / "factory" / "backlog.md").write_text(
+                "# Factory Backlog\n\n"
+                "- [ ] Add API rate limiting\n"
+                "- [ ] Improve authentication error handling\n",
+                encoding="utf-8",
+            )
             run_cmd(["git", "checkout", "-b", "factory/001-demo"], root)
             run_cmd(
                 [
