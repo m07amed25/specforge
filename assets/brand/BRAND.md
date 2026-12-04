@@ -30,7 +30,8 @@ All master SVGs are 100% pure geometric vector paths (zero live `<text>`, zero f
 | **Wordmark only** | `specforge-wordmark-light.svg` | `specforge-wordmark-dark.svg` |
 | **One-colour** | `specforge-symbol-black.svg` / `specforge-symbol-ember.svg` | `specforge-symbol-white.svg` |
 | **Web / App icons** | `exports/symbol/` (`favicon.ico`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `site.webmanifest`) | Same |
-| **GitHub Social Preview** | `specforge-social-preview.png` (`1280×640`) | Built for dark canvas |
+| **README Hero Banner (`1280×380`)** | `specforge-banner-light.svg` | `specforge-banner-dark.svg` |
+| **GitHub Social Preview (`1280×640`)** | `specforge-social-preview.png` | Built for dark canvas |
 
 ## Clear Space & Minimum Sizes
 

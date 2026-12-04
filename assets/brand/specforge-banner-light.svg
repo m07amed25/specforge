@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 380" width="1280" height="380" role="img" aria-labelledby="title">
+  <title id="title">SpecForge — Spec Kit-Powered Visual Software Factory</title>
+  <defs>
+    <clipPath id="clip-card">
+      <rect x="0" y="0" width="1280" height="380" rx="18"/>
+    </clipPath>
+    <pattern id="dot-grid-light" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.15" fill="#CBD5E1"/>
+    </pattern>
+  </defs>
+
+  <g clip-path="url(#clip-card)">
+    <!-- Canvas & subtle dot matrix -->
+    <rect x="0" y="0" width="1280" height="380" fill="#F8FAFC"/>
+    <rect x="0" y="0" width="1280" height="380" fill="url(#dot-grid-light)"/>
+
+    <!-- Subtle 45-deg forged architectural beams echoing the logo geometry -->
+    <polygon points="620,0 740,0 360,380 240,380" fill="#EFF3F8" opacity="0.65"/>
+    <polygon points="755,0 785,0 405,380 375,380" fill="#FFF1E6" opacity="0.85"/>
+
+    <!-- Top forge accent bar -->
+    <rect x="0" y="0" width="1280" height="5" fill="#EA580C"/>
+
+    <!-- LEFT COLUMN: Brand Lockup, Tagline, Install Pill -->
+    <g transform="translate(64, 62)">
+      <!-- Eyebrow badge -->
+      <rect x="0" y="0" width="256" height="28" rx="14" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1"/>
+      <circle cx="16" cy="14" r="4" fill="#EA580C"/>
+      <text x="29" y="18.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="11.5" font-weight="700" letter-spacing="0.06em" fill="#C2410C">CROSS-AGENT SOFTWARE FACTORY</text>
+
+      <!-- Logo Symbol + Outlined SPECFORGE Wordmark -->
+      <g transform="translate(0, 48)">
+        <g transform="translate(0, 0) scale(0.46)">
+          <path fill="#111827" d="M64 22 L220 22 L176 66 L80 66 L80 106 L134 106 L90 150 L64 150 L36 122 L36 50 Z"/>
+          <path fill="#EA580C" d="M192 234 L36 234 L80 190 L176 190 L176 150 L122 150 L166 106 L192 106 L220 134 L220 206 Z"/>
+        </g>
+        <g transform="translate(132, 22) scale(0.76)">
+          <path fill="#111827" fill-rule="evenodd" d="M10 0 L58 0 L58 17 L18 17 L18 35 L48 35 L58 45 L58 78 L48 88 L0 88 L0 71 L40 71 L40 52 L10 52 L0 42 L0 10 Z M73 0 L119 0 L129 10 L129 44 L119 54 L91 54 L91 88 L73 88 Z M91 17 L111 17 L111 37 L91 37 Z M144 0 L196 0 L196 17 L162 17 L162 35 L190 35 L190 52 L162 52 L162 71 L196 71 L196 88 L144 88 Z M221 0 L267 0 L267 17 L229 17 L229 71 L267 71 L267 88 L221 88 L211 78 L211 10 Z"/>
+          <path fill="#EA580C" fill-rule="evenodd" d="M285 0 L335 0 L335 17 L303 17 L303 36 L329 36 L329 53 L303 53 L303 88 L285 88 Z M358 0 L400 0 L410 10 L410 78 L400 88 L358 88 L348 78 L348 10 Z M366 17 L392 17 L392 71 L366 71 Z M425 0 L471 0 L481 10 L481 42 L471 52 L465 52 L485 72 L485 88 L467 88 L467 74 L445 52 L443 52 L443 88 L425 88 Z M443 17 L463 17 L463 35 L443 35 Z M509 0 L559 0 L559 17 L517 17 L517 71 L541 71 L541 52 L527 52 L527 36 L559 36 L559 78 L549 88 L509 88 L499 78 L499 10 Z M574 0 L626 0 L626 17 L592 17 L592 35 L620 35 L620 52 L592 52 L592 71 L626 71 L626 88 L574 88 Z"/>
+        </g>
+      </g>
+
+      <!-- Subtitle -->
+      <text x="2" y="194" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="500" fill="#475569">Spec Kit-driven SDD, 4 parallel independent reviews, bounded</text>
+      <text x="2" y="219" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="18" font-weight="500" fill="#475569">rework, safe Git merges &amp; a live HTML board — for any agent.</text>
+
+      <!-- Terminal Install Command Pill -->
+      <g transform="translate(0, 240)">
+        <rect x="0" y="0" width="394" height="44" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+        <text x="18" y="27.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15.5" font-weight="700" fill="#EA580C">$</text>
+        <text x="36" y="27.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" fill="#111827">npx skills add m07amed25/specforge -g</text>
+      </g>
+    </g>
+
+    <!-- RIGHT COLUMN: Live Pipeline Schematic Card -->
+    <g transform="translate(724, 48)">
+      <rect x="0" y="0" width="496" height="288" rx="14" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.5"/>
+
+      <!-- Window header bar -->
+      <circle cx="22" cy="22" r="5" fill="#CBD5E1"/>
+      <circle cx="38" cy="22" r="5" fill="#CBD5E1"/>
+      <circle cx="54" cy="22" r="5" fill="#CBD5E1"/>
+      <text x="74" y="26" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="11.5" font-weight="600" fill="#64748B">factory/board.json · live pipeline</text>
+      <rect x="404" y="12" width="74" height="20" rx="10" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1"/>
+      <circle cx="417" cy="22" r="3.5" fill="#10B981"/>
+      <text x="426" y="25.5" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="10.5" font-weight="700" fill="#065F46">LIVE</text>
+      <line x1="0" y1="42" x2="496" y2="42" stroke="#E2E8F0" stroke-width="1"/>
+
+      <!-- Row 1: Spec Kit SDD Flow -->
+      <text x="24" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="#64748B">1 · GITHUB SPEC KIT LIFECYCLE</text>
+
+      <!-- Connectors -->
+      <line x1="122" y1="98" x2="140" y2="98" stroke="#CBD5E1" stroke-width="1.8"/>
+      <line x1="238" y1="98" x2="256" y2="98" stroke="#CBD5E1" stroke-width="1.8"/>
+      <line x1="354" y1="98" x2="372" y2="98" stroke="#CBD5E1" stroke-width="1.8"/>
+
+      <g transform="translate(24, 80)">
+        <rect x="0" y="0" width="98" height="36" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+        <text x="49" y="22.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1E293B">Specify</text>
+      </g>
+      <g transform="translate(140, 80)">
+        <rect x="0" y="0" width="98" height="36" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+        <text x="49" y="22.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1E293B">Plan</text>
+      </g>
+      <g transform="translate(256, 80)">
+        <rect x="0" y="0" width="98" height="36" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+        <text x="49" y="22.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="600" fill="#1E293B">Tasks</text>
+      </g>
+      <g transform="translate(372, 80)">
+        <rect x="0" y="0" width="100" height="36" rx="8" fill="#FFF7ED" stroke="#FDBA74" stroke-width="1.3"/>
+        <text x="50" y="22.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="700" fill="#C2410C">Build</text>
+      </g>
+
+      <!-- Row 2: 4 Parallel Independent Reviewers -->
+      <text x="24" y="148" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" font-weight="700" letter-spacing="0.08em" fill="#64748B">2 · PARALLEL INDEPENDENT REVIEWS (WAIT FOR ALL)</text>
+
+      <g transform="translate(24, 160)">
+        <rect x="0" y="0" width="104" height="38" rx="8" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2"/>
+        <circle cx="15" cy="19" r="4" fill="#10B981"/>
+        <text x="26" y="23" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#065F46">Security</text>
+      </g>
+      <g transform="translate(138, 160)">
+        <rect x="0" y="0" width="104" height="38" rx="8" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2"/>
+        <circle cx="15" cy="19" r="4" fill="#10B981"/>
+        <text x="26" y="23" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#065F46">UX Flow</text>
+      </g>
+      <g transform="translate(252, 160)">
+        <rect x="0" y="0" width="104" height="38" rx="8" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2"/>
+        <circle cx="15" cy="19" r="4" fill="#10B981"/>
+        <text x="26" y="23" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#065F46">UI Craft</text>
+      </g>
+      <g transform="translate(366, 160)">
+        <rect x="0" y="0" width="106" height="38" rx="8" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1.2"/>
+        <circle cx="15" cy="19" r="4" fill="#10B981"/>
+        <text x="26" y="23" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12.5" font-weight="600" fill="#065F46">Code QA</text>
+      </g>
+
+      <!-- Row 3: Convergence Gate & Safe Merge -->
+      <path fill="none" stroke="#CBD5E1" stroke-width="1.5" d="M76 198 V210 H419 V198 M190 198 V210 M304 198 V210 M131 210 V222"/>
+      <g transform="translate(24, 222)">
+        <rect x="0" y="0" width="214" height="42" rx="8" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+        <text x="107" y="25.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12" font-weight="700" fill="#1E293B">Approver · APPROVE</text>
+      </g>
+      <line x1="238" y1="243" x2="262" y2="243" stroke="#EA580C" stroke-width="2"/>
+      <polygon points="260,238 270,243 260,248" fill="#EA580C"/>
+      <g transform="translate(272, 222)">
+        <rect x="0" y="0" width="200" height="42" rx="8" fill="#EA580C" stroke="#EA580C" stroke-width="1"/>
+        <text x="100" y="25.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Consolas, monospace" font-size="12.5" font-weight="700" fill="#FFFFFF">Safe Merge -&gt; main</text>
+      </g>
+    </g>
+
+    <!-- Outer crisp border -->
+    <rect x="0.75" y="0.75" width="1278.5" height="378.5" rx="17.5" fill="none" stroke="#E2E8F0" stroke-width="1.5"/>
+  </g>
+</svg>

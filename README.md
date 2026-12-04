@@ -1,12 +1,11 @@
 <div align="center">
-  <br />
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/specforge-horizontal-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/brand/specforge-horizontal-light.svg" />
-    <img alt="SpecForge" src="assets/brand/specforge-horizontal-light.svg" width="460" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/specforge-banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/specforge-banner-light.svg" />
+    <img alt="SpecForge — Turn any coding agent into a Spec Kit-powered visual software factory" src="assets/brand/specforge-banner-dark.svg" width="100%" />
   </picture>
 
-  <h3>Turn any coding agent into a Spec Kit–powered, visually observable autonomous software factory.</h3>
+  <br /><br />
 
   <p>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111827?style=flat-square" alt="MIT License" /></a>
