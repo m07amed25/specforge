@@ -98,6 +98,17 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
     "bugfix": { "roles": ["security", "code", "qa"], "maxRounds": 2 },
     "refactor": { "roles": ["code", "security"], "maxRounds": 2 },
     "quick": { "roles": ["code", "security"], "maxRounds": 1 }
+  },
+  "blastRadius": {
+    "enabled": true,
+    "autoRouteRoles": true,
+    "escalateOnCritical": true,
+    "mediumThreshold": 25,
+    "highThreshold": 50,
+    "criticalThreshold": 75,
+    "customRoleTriggers": {
+      "devops": ["infra/", "scripts/deploy*"]
+    }
   }
 }
 ```
@@ -110,6 +121,7 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 - `checks`: Named deterministic verification commands run by `scripts/run_checks.py` and enforced before `merging` / `pr-open`.
 - `protectedPaths`: Directory prefixes (ending with `/`) or glob patterns that trigger a guardrail escalation when modified.
 - `profiles`: Per-track overrides (`feature`, `bugfix`, `refactor`, `quick`) for `roles` and `maxRounds`.
+- `blastRadius`: Controls deterministic diff impact scoring (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in analysis, public signature change detection, automatic specialist role routing (`autoRouteRoles`) into the `WAIT FOR ALL` barrier (`effectiveRoles` + `autoRoutedRoles` on the job), and mandatory human approval on `CRITICAL` risk (`escalateOnCritical`). Optional `customRoleTriggers` maps role keys to glob/prefix patterns.
 
 ## Valid Enum Values
 

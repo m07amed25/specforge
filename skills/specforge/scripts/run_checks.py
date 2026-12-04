@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blast_radius import analyze_blast_radius, render_blast_radius_markdown  # noqa: E402
 from init_factory import (  # noqa: E402
     detect_git_info,
     detect_project_checks,
@@ -319,6 +320,9 @@ def render_checks_markdown(report: dict) -> str:
     else:
         lines.append(f"- **Merge Dry-Run**: _Skipped_ ({mc['details']})")
 
+    if report.get("blastRadius"):
+        lines.extend(render_blast_radius_markdown(report["blastRadius"]))
+
     return "\n".join(lines) + "\n"
 
 
@@ -389,6 +393,13 @@ def main() -> int:
         job_root, base_branch, branch_ref, config.get("protectedPaths", [])
     )
     merge_check = check_merge_dry_run(job_root, base_branch, branch_ref)
+    blast_radius = analyze_blast_radius(
+        job_root,
+        base_branch,
+        branch_ref,
+        config=config,
+        protected_hits=protected_hits,
+    )
 
     checks_passed = all(c["passed"] for c in check_results)
     ok = (
@@ -409,6 +420,7 @@ def main() -> int:
         "secretFindings": secret_findings,
         "protectedPathHits": protected_hits,
         "mergeCheck": merge_check,
+        "blastRadius": blast_radius,
     }
 
     job_dir = job_root / "factory" / "jobs" / args.job

@@ -43,7 +43,7 @@ Full board schema, `factory/config.json`, job profiles, and recovery rules live 
 2. **Native Spec Kit Only (Feature Track)**: Full feature jobs MUST execute the target repository's installed GitHub Spec Kit workflow (`Specify -> Clarify -> Plan -> Checklist (optional) -> Tasks -> Analyze -> Implement`). Never duplicate `specs/<job-id>/` artifacts into `factory/jobs/<job-id>/`.
 3. **File-Backed Context & Compounding Memory**: Persist every request to `factory/jobs/<job-id>/request.md` BEFORE spawning any role, and pass `factory/lessons.md` (when present) to Spec Coordinator, Bug Investigator, and Builder so prior rework lessons compound across jobs.
 4. **Programmatic WAIT FOR ALL & Anti-Rubber-Stamp Barrier**: After reviews complete, run `scripts/board.py record-round --job <job-id> --round <N> --check-freshness --target .` (which invokes `validate_round.py` with worktree/branch-aware freshness). Every configured role for the job's profile must produce a fresh file with a valid line-1 verdict (`VERDICT: PASS`, `VERDICT: PASS (N/A)`, or `VERDICT: CHANGES`), non-empty evidence sections, and an explicit matching `## Final Verdict`. Missing, stale, or malformed files are NEVER `PASS`.
-5. **Programmatic Verification & Safety Guardrails**: Run `scripts/run_checks.py --target . --job <job-id> [--auto]` before approval/merge to execute configured repository checks, scan diffs for hardcoded secrets / `.env` leaks, detect protected-path modifications (`config.protectedPaths`), and perform a non-destructive `git merge-tree` conflict dry-run. `board.py transition` programmatically blocks `approving -> merging|pr-open` if `checks.json` fails (unless `--override` after explicit human confirmation).
+5. **Programmatic Verification, Blast-Radius Risk Scoring & Auto-Role Routing**: Run `scripts/run_checks.py --target . --job <job-id> [--auto]` before review/approval to execute configured repository checks, scan diffs for hardcoded secrets / `.env` leaks, detect protected-path modifications (`config.protectedPaths`), run a non-destructive `git merge-tree` conflict dry-run, and compute a **Blast-Radius Risk Score** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`, reverse-import fan-in, public signature changes, test-gap signal, and auto-routed specialist roles). `board.py start-round` automatically merges `blastRadius.autoRoutedRoles` into the job's `WAIT FOR ALL` barrier (unless disabled in `config.blastRadius`), and `board.py transition` programmatically blocks `approving -> merging|pr-open` if `checks.json` fails OR if `blastRadius.requiresHumanApproval` is `true` (`CRITICAL` risk, unless `--override` after explicit human confirmation).
 6. **Bounded Rework**: Respect profile/config `maxRounds` (default **2**, quick **1**). If the final round still has `CHANGES`, immediately transition to `needs-human`.
 7. **Git Safety & Clean Commit Policy**:
    - Never discard uncommitted user changes (`git.dirtyUserFiles`), never force-push, never hard-reset, and never assume `main` is the default branch.
@@ -62,11 +62,12 @@ Full board schema, `factory/config.json`, job profiles, and recovery rules live 
    Use the returned `python` path (`<PY>`) for all subsequent script calls.
    - Non-destructively creates `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, and `factory/README.md` if missing.
    - Surfaces any `config.warning` if `factory/config.json` is malformed — STOP and report to the user if `config.warning` is set.
-   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`), `git`, `speckit`, and `board`.
-2. **Verify Prerequisites**:
-   - If `git.isRepo` is `false` or `git.hasCommits` is `false`: STOP and tell the user to initialize Git and make an initial commit first.
-   - If `git.defaultBranch` is `null`: STOP and report `git.defaultBranchWarning`.
-   - For full feature jobs (`type == "feature"`): if `speckit.installed` is `false`, STOP and tell the user to run `specify init --here --integration <agent>`.
+   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`), `git`, `speckit`, `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
+2. **Verify Prerequisites (Automatic on Every & First Run)**:
+   - Inspect `prerequisites`:
+     - If `prerequisites.ok` is `false` (missing required `python`, `git`, `gitRepo`, or `prCli` when `deliveryMode == "pr"`): **STOP immediately**, print each failing check's `label`, `detail`, and `fix` command from `prerequisites.checks`, and tell the user they can re-verify anytime with `python3 "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs`.
+     - For full feature jobs (`type == "feature"`): if `prerequisites.featureReady` is `false` (`speckit.installed` is `false`), **STOP** and show the `speckit` check's `fix` command (`specify init --here --integration <agent>`), noting that `fix`, `refactor`, and `quick` tracks work without Spec Kit.
+     - On **first-time bootstrap** (`created` is non-empty), concisely summarize the `prerequisites` checklist (and any `warnings`) in your opening status so the user immediately sees their environment readiness after installation.
    - If `board.valid` is `false`: STOP and report the JSON error in `factory/board.json` without overwriting it.
 3. **Read Repository Context**:
    - Read `.specify/memory/constitution.md`, `factory/lessons.md`, `AGENTS.md` / `CLAUDE.md` / `README.md`, and project manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, etc.).
@@ -150,7 +151,8 @@ Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), provi
 ### Step 4: Parallel Reviews & Programmatic WAIT FOR ALL Barrier
 Let `<ROUND>` = `1` (incremented on rework).
 1. Start round atomically: `board.py start-round --target . --job "<JOB_ID>" --round <ROUND>`
-2. Launch all configured reviewers for this job's profile in parallel using `references/roles/reviewer-<role>.md` (passing `specs/`, `build.md`, `checks.md`, `rca.md` if present, `lessons.md`, and read-only git diff):
+   - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis).
+2. Launch all `effectiveRoles` reviewers in parallel using `references/roles/reviewer-<role>.md` (passing `specs/`, `build.md`, `checks.md` including the Blast-Radius Impact section, `rca.md` if present, `lessons.md`, and read-only git diff):
    - Each reviewer writes exclusively to `factory/jobs/<JOB_ID>/round-<ROUND>/review-<role>.md`.
 3. Run the programmatic WAIT FOR ALL barrier:
    ```bash

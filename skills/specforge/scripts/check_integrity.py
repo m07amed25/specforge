@@ -47,6 +47,7 @@ REQUIRED_SCRIPTS = [
     "init_factory.py",
     "board.py",
     "validate_round.py",
+    "blast_radius.py",
     "run_checks.py",
     "serve_dashboard.py",
     "check_integrity.py",

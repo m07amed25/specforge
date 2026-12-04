@@ -6,8 +6,8 @@ A lightweight, agent-agnostic autonomous software factory powered by **GitHub Sp
 flowchart LR
     Req([Feature / Fix / Refactor / Quick]) --> Prep[Spec Kit SDD · RCA · Characterize]
     Prep --> Impl[Implement on factory/job-id]
-    Impl --> Checks[run_checks.py<br/>Tests · Secrets · Protected · Merge Dry-Run]
-    Checks --> Rev[Parallel Specialist Reviews]
+    Impl --> Checks[run_checks.py<br/>Tests · Secrets · Blast Radius · Merge Dry-Run]
+    Checks --> Rev[Parallel + Auto-Routed Specialist Reviews]
     Rev --> Gate{WAIT FOR ALL<br/>validate_round.py}
     Gate -->|All PASS| App[Approver<br/>Independent Verification]
     Gate -->|CHANGES &amp; round &lt; max| Rework[Conflict Precedence &amp;<br/>Resume Same Builder]
@@ -58,7 +58,7 @@ python3 skills/specforge/scripts/serve_dashboard.py --target .
 
 *(Or use plain `python3 -m http.server` from the repository root → `http://localhost:8000/factory/dashboard.html`.)*
 
-The dashboard polls `board.json` every 5 seconds with zero flicker, adapts to light & dark themes, tracks job tracks (`feature`/`bugfix`/`refactor`/`quick`), PR links, programmatic check status, live `backlog.md`, **Factory Analytics** (first-pass rate, reviewer catch rate, stage durations), keyboard shortcuts (`/` search, `r` refresh, `Esc` close), and renders Markdown & diffs safely inline.
+The dashboard polls `board.json` every 5 seconds with zero flicker, adapts to light & dark themes, tracks job tracks (`feature`/`bugfix`/`refactor`/`quick`), **Blast-Radius Risk badges** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`) & `auto`-routed specialist tags, PR links, programmatic check status, live `backlog.md`, **Factory Analytics** (first-pass rate, reviewer catch rate, stage durations), keyboard shortcuts (`/` search, `r` refresh, `Esc` close), and renders Markdown & diffs safely inline.
 
 ---
 
@@ -116,10 +116,21 @@ Only the **orchestrator** may mutate `factory/board.json` (via `scripts/board.py
     "bugfix": { "roles": ["security", "code", "qa"], "maxRounds": 2 },
     "refactor": { "roles": ["code", "security"], "maxRounds": 2 },
     "quick": { "roles": ["code", "security"], "maxRounds": 1 }
+  },
+  "blastRadius": {
+    "enabled": true,
+    "autoRouteRoles": true,
+    "escalateOnCritical": true,
+    "mediumThreshold": 25,
+    "highThreshold": 50,
+    "criticalThreshold": 75,
+    "customRoleTriggers": {
+      "devops": ["infra/", "scripts/deploy*"]
+    }
   }
 }
 ```
 
 - Set `"deliveryMode": "pr"` on repositories with protected `main` branches to push `factory/<job-id>`, generate `pr-body.md`, and open a Pull Request instead of local merging.
-- Add plug-in specialists (`"qa"`, `"perf"`, `"data"`, `"devops"`) to `"roles"` or per-track `"profiles"` with zero code edits.
-- Any failing check, leaked secret, unapproved protected-path edit, or merge-conflict dry-run detected by `scripts/run_checks.py` programmatically blocks `approving -> merging|pr-open` in `scripts/board.py`.
+- Add plug-in specialists (`"qa"`, `"perf"`, `"data"`, `"devops"`) to `"roles"` or per-track `"profiles"` with zero code edits — or let `blastRadius.autoRouteRoles` automatically add them to `WAIT FOR ALL` when diffs touch migrations, CI/Docker, auth/dependencies, UI/UX, high-fan-in hubs, or leave source edits untested.
+- Any failing check, leaked secret, unapproved protected-path edit, merge-conflict dry-run, or `CRITICAL` blast-radius risk score detected by `scripts/run_checks.py` programmatically blocks `approving -> merging|pr-open` in `scripts/board.py` (unless explicitly overridden via `/specforge approve <job-id>`).

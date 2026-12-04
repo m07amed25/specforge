@@ -1,0 +1,75 @@
+{
+  "skills": {
+    "specforge": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "45b73683b53ccb7c963b7f85962a29212044fba2ce7cac7e7d1733e210c662a1",
+      "skillPath": "skills/specforge/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-analyze": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "2793193713af2be5490e68542574afc532a1dee81a15c8efb28856fd426bbffb",
+      "skillPath": ".claude/skills/speckit-analyze/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-checklist": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "dedce24f9160dc611ba36056b96bad4cafa3e6f166f6a5cc4187b67b6fd27175",
+      "skillPath": ".claude/skills/speckit-checklist/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-clarify": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "cfce1808e05d3db40ef6c8dd44fcf7da03f1df2dcff3ae042291152b022f461a",
+      "skillPath": ".claude/skills/speckit-clarify/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-constitution": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "fb43ed4e38dc6d17309301570bb1c7ea8c3b932c8f85541d74c4542cc411bed7",
+      "skillPath": ".claude/skills/speckit-constitution/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-converge": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "369f41c20a2b44d505e3eed5de1cca10bf069034a1e8383b32b24b38de9c13a5",
+      "skillPath": ".claude/skills/speckit-converge/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-implement": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "c62f7c4f6861cc70b83b30cb0268195690371201033679aad371e3693ff5e3fe",
+      "skillPath": ".claude/skills/speckit-implement/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-plan": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "8b929298f825f0d988556f791e4e306e4e04506b98c15ba684d7dd493b05603f",
+      "skillPath": ".claude/skills/speckit-plan/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-specify": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "0139dd8fcef8270c6b7b50ef0c97bd2368cb1fc885125c67d0f00c4e2cf37a4b",
+      "skillPath": ".claude/skills/speckit-specify/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    },
+    "speckit-tasks": {
+      "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
+      "computedHash": "9932c3faacd59a194acbdaeb1b173149c0450e1b8be16f751cdaaa68e483b1f9",
+      "skillPath": ".claude/skills/speckit-tasks/SKILL.md",
+      "source": "m07amed25/specforge",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

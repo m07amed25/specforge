@@ -538,6 +538,40 @@
       border-color: var(--pending-border);
     }
 
+    .badge.risk-low {
+      background: var(--pass-bg);
+      color: var(--pass-text);
+      border-color: var(--pass-border);
+    }
+
+    .badge.risk-medium {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent-border);
+    }
+
+    .badge.risk-high {
+      background: var(--changes-bg);
+      color: var(--changes-text);
+      border-color: var(--changes-border);
+    }
+
+    .badge.risk-critical {
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border-color: var(--danger-border);
+    }
+
+    .chip-auto {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid var(--accent-border);
+    }
+
     .type-pill {
       display: inline-flex;
       align-items: center;
@@ -1693,15 +1727,19 @@
         return [{ round: 0, reviews: job.reviews || defaultMap }];
       }
 
-      function renderReviewChip(roleLabel, verdict) {
+      function renderReviewChip(roleLabel, verdict, isAutoRouted) {
         const norm = String(verdict || 'pending');
         let cls = 'chip';
         let icon = '&middot;';
         if (norm === 'PASS') { cls += ' pass'; icon = '&#10003;'; }
         else if (norm === 'CHANGES') { cls += ' changes'; icon = '&#9888;'; }
+        const autoTag = isAutoRouted
+          ? '<span class="chip-auto" title="Auto-routed by blast-radius analyzer">auto</span>'
+          : '';
         return '<span class="' + cls + '">' +
           '<span aria-hidden="true">' + icon + '</span>' +
           '<span class="chip-role">' + escapeHtml(roleLabel) + '</span>' +
+          autoTag +
           '<span class="chip-verdict">' + escapeHtml(norm) + '</span>' +
           '</span>';
       }
@@ -1710,12 +1748,13 @@
         const rounds = getNormalizedRounds(job);
         const roles = getRolesForJob(job);
         const maxR = Number(job.maxRounds) || state.maxRounds;
+        const autoSet = Array.isArray(job.autoRoutedRoles) ? job.autoRoutedRoles : [];
         return '<div class="reviews-section">' +
           rounds.map(function (r) {
             const label = r.round > 0 ? ('Round ' + r.round + ' / ' + maxR) : 'Reviews';
             const map = r.reviews || {};
             const chipsHtml = roles.map(function (role) {
-              return renderReviewChip(role.label, map[role.key] || 'pending');
+              return renderReviewChip(role.label, map[role.key] || 'pending', autoSet.indexOf(role.key) !== -1);
             }).join('');
             return '<div class="review-round-row">' +
               '<span class="round-tag">' + escapeHtml(label) + '</span>' +
@@ -1750,6 +1789,22 @@
         if (!job.checksStatus || job.checksStatus === 'pending') return '';
         const cls = job.checksStatus === 'PASS' ? 'decision-approve' : 'decision-escalate';
         return '<span class="badge ' + cls + '">Checks: ' + escapeHtml(job.checksStatus) + '</span>';
+      }
+
+      function renderRiskBadge(job) {
+        const risk = job.risk;
+        if (!risk || !risk.tier) return '';
+        const tier = String(risk.tier).toUpperCase();
+        const cls = tier === 'CRITICAL' ? 'risk-critical'
+          : (tier === 'HIGH' ? 'risk-high' : (tier === 'MEDIUM' ? 'risk-medium' : 'risk-low'));
+        const score = (typeof risk.score === 'number') ? (' ' + risk.score) : '';
+        const parts = ['Blast-radius risk: ' + tier + (score ? (' (' + risk.score + '/100)') : '')];
+        if (risk.impactedDependents) parts.push(risk.impactedDependents + ' dependent file(s) outside diff');
+        if (Array.isArray(risk.autoRoutedRoles) && risk.autoRoutedRoles.length) {
+          parts.push('Auto-routed: ' + risk.autoRoutedRoles.join(', '));
+        }
+        if (risk.requiresHumanApproval) parts.push('Requires human approval');
+        return '<span class="badge ' + cls + '" title="' + escapeHtml(parts.join(' · ')) + '">Risk: ' + escapeHtml(tier) + escapeHtml(score) + '</span>';
       }
 
       function renderPrMeta(job) {
@@ -2057,6 +2112,7 @@
                 '</div>' +
               '</div>' +
               '<div class="badges-right">' +
+                renderRiskBadge(job) +
                 renderChecksBadge(job) +
                 '<span class="badge ' + getStageBadgeClass(job.stage) + '"><span class="badge-dot"></span>' + escapeHtml(job.stage) + '</span>' +
                 '<span class="badge ' + getDecisionBadgeClass(job.decision) + '">' + escapeHtml(decisionText) + '</span>' +

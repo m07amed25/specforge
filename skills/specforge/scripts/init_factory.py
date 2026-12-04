@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+MIN_PYTHON = (3, 9)
 DEFAULT_ROLES = ["security", "ux", "ui", "code"]
 DEFAULT_MAX_ROUNDS = 2
 DEFAULT_WORKTREE_MODE = "auto"
@@ -26,6 +28,16 @@ DEFAULT_PROFILES: dict[str, dict] = {
     "bugfix": {"roles": ["security", "code"], "maxRounds": 2},
     "refactor": {"roles": ["code", "security"], "maxRounds": 2},
     "quick": {"roles": ["code", "security"], "maxRounds": 1},
+}
+
+DEFAULT_BLAST_RADIUS: dict = {
+    "enabled": True,
+    "autoRouteRoles": True,
+    "escalateOnCritical": True,
+    "mediumThreshold": 25,
+    "highThreshold": 50,
+    "criticalThreshold": 75,
+    "customRoleTriggers": {},
 }
 
 FACTORY_STATE_PREFIXES = (
@@ -101,6 +113,10 @@ def load_factory_config(target: Path) -> dict:
         k: {"roles": list(v["roles"]) if v["roles"] is not None else None, "maxRounds": v["maxRounds"]}
         for k, v in DEFAULT_PROFILES.items()
     }
+    blast_radius: dict = {
+        **DEFAULT_BLAST_RADIUS,
+        "customRoleTriggers": {},
+    }
     source = "defaults"
     warning: str | None = None
 
@@ -158,6 +174,28 @@ def load_factory_config(target: Path) -> dict:
                         ):
                             entry["maxRounds"] = p_val["maxRounds"]
                         profiles[key] = entry
+                raw_br = raw.get("blastRadius")
+                if isinstance(raw_br, dict):
+                    for bool_key in ("enabled", "autoRouteRoles", "escalateOnCritical"):
+                        if isinstance(raw_br.get(bool_key), bool):
+                            blast_radius[bool_key] = raw_br[bool_key]
+                    for int_key in ("mediumThreshold", "highThreshold", "criticalThreshold"):
+                        val = raw_br.get(int_key)
+                        if isinstance(val, int) and not isinstance(val, bool) and 1 <= val <= 100:
+                            blast_radius[int_key] = val
+                    raw_triggers = raw_br.get("customRoleTriggers")
+                    if isinstance(raw_triggers, dict):
+                        custom_triggers: dict[str, list[str]] = {}
+                        for role_name, pats in raw_triggers.items():
+                            if isinstance(role_name, str) and role_name.strip() and isinstance(pats, list):
+                                clean_pats = [
+                                    p.strip().replace("\\", "/")
+                                    for p in pats
+                                    if isinstance(p, str) and p.strip()
+                                ]
+                                if clean_pats:
+                                    custom_triggers[role_name.strip().lower()] = clean_pats
+                        blast_radius["customRoleTriggers"] = custom_triggers
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -174,6 +212,7 @@ def load_factory_config(target: Path) -> dict:
         "checks": checks,
         "protectedPaths": protected_paths,
         "profiles": profiles,
+        "blastRadius": blast_radius,
     }
 
 
@@ -456,6 +495,190 @@ def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: di
     }
 
 
+def _parse_version_tuple(text: str) -> tuple[int, ...] | None:
+    match = re.search(r"(\d+)\.(\d+)(?:\.(\d+))?", text)
+    if not match:
+        return None
+    parts = [int(match.group(1)), int(match.group(2))]
+    if match.group(3) is not None:
+        parts.append(int(match.group(3)))
+    return tuple(parts)
+
+
+def detect_prerequisites(
+    target: Path,
+    git_info: dict,
+    speckit_info: dict,
+    config_info: dict,
+) -> dict:
+    """Check runtime and repository prerequisites and return actionable fix hints."""
+    checks: list[dict] = []
+
+    # 1. Python runtime
+    py_ver = sys.version_info[:3]
+    py_ok = py_ver >= MIN_PYTHON
+    min_py_str = f"{MIN_PYTHON[0]}.{MIN_PYTHON[1]}+"
+    checks.append(
+        {
+            "id": "python",
+            "label": f"Python {min_py_str}",
+            "required": True,
+            "requiredFor": "all",
+            "ok": py_ok,
+            "status": "pass" if py_ok else "fail",
+            "detail": f"Python {py_ver[0]}.{py_ver[1]}.{py_ver[2]} ({sys.executable})",
+            "fix": None if py_ok else f"Install Python {min_py_str} (https://www.python.org/downloads/).",
+        }
+    )
+
+    # 2. Git CLI (+ optional merge-tree capability note)
+    git_path = shutil.which("git")
+    git_ver_rc, git_ver_out = run_git(target, "--version") if git_path else (127, "")
+    git_cli_ok = bool(git_path) and git_ver_rc == 0
+    git_ver_tuple = _parse_version_tuple(git_ver_out) if git_cli_ok else None
+    git_detail = git_ver_out if git_cli_ok else "git not found on PATH"
+    if git_cli_ok and git_ver_tuple and git_ver_tuple < (2, 38):
+        git_detail += " (upgrade to Git 2.38+ for non-destructive merge-tree conflict dry-runs)"
+    checks.append(
+        {
+            "id": "git",
+            "label": "Git CLI",
+            "required": True,
+            "requiredFor": "all",
+            "ok": git_cli_ok,
+            "status": "pass" if git_cli_ok else "fail",
+            "detail": git_detail,
+            "fix": None if git_cli_ok else "Install Git (https://git-scm.com/downloads) and ensure `git` is on PATH.",
+        }
+    )
+
+    # 3. Git repository initialized with >= 1 commit and a resolvable default branch
+    repo_ok = bool(git_info.get("isRepo") and git_info.get("hasCommits") and git_info.get("defaultBranch"))
+    if not git_info.get("isRepo"):
+        repo_detail = "Target directory is not a Git repository"
+        repo_fix = 'git init && git add -A && git commit -m "chore: initial commit"'
+    elif not git_info.get("hasCommits"):
+        repo_detail = "Git repository has no commits yet"
+        repo_fix = 'git add -A && git commit -m "chore: initial commit"'
+    elif not git_info.get("defaultBranch"):
+        repo_detail = git_info.get("defaultBranchWarning") or "Could not determine default branch"
+        repo_fix = "git checkout -b main"
+    else:
+        repo_detail = f"Repo ready (default branch: {git_info['defaultBranch']})"
+        repo_fix = None
+    checks.append(
+        {
+            "id": "gitRepo",
+            "label": "Git repository & base branch",
+            "required": True,
+            "requiredFor": "all",
+            "ok": repo_ok,
+            "status": "pass" if repo_ok else "fail",
+            "detail": repo_detail,
+            "fix": repo_fix,
+        }
+    )
+
+    # 4. GitHub Spec Kit (.specify/ initialized + specify CLI availability)
+    specify_cli = shutil.which("specify")
+    speckit_ok = bool(speckit_info.get("installed"))
+    if speckit_ok:
+        ver_tag = f" v{speckit_info['version']}" if speckit_info.get("version") else ""
+        integ_tag = f" ({speckit_info['integration']})" if speckit_info.get("integration") else ""
+        cli_note = "" if specify_cli else " [specify CLI not on PATH]"
+        sk_detail = f".specify/ initialized{ver_tag}{integ_tag}{cli_note}"
+        sk_fix = None
+    else:
+        if specify_cli:
+            sk_detail = ".specify/ not initialized in this repo (required for full SDD feature jobs; bugfix/refactor/quick still work)"
+            sk_fix = "specify init --here --integration <agent>"
+        else:
+            sk_detail = "GitHub Spec Kit not installed (.specify/ missing and `specify` CLI not found on PATH)"
+            sk_fix = (
+                "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git "
+                "&& specify init --here --integration <agent>"
+            )
+    checks.append(
+        {
+            "id": "speckit",
+            "label": "GitHub Spec Kit (.specify/)",
+            "required": False,
+            "requiredFor": "feature",
+            "ok": speckit_ok,
+            "status": "pass" if speckit_ok else "warn",
+            "detail": sk_detail,
+            "fix": sk_fix,
+        }
+    )
+
+    # 5. PR CLI (required only when deliveryMode == "pr", optional otherwise)
+    pr_cli = "gh" if shutil.which("gh") else ("glab" if shutil.which("glab") else None)
+    pr_required = config_info.get("deliveryMode") == "pr"
+    pr_ok = bool(pr_cli)
+    if pr_ok:
+        pr_status = "pass"
+        pr_detail = f"Found `{pr_cli}` on PATH"
+        pr_fix = None
+    elif pr_required:
+        pr_status = "fail"
+        pr_detail = "deliveryMode is 'pr' but neither `gh` nor `glab` was found on PATH"
+        pr_fix = "Install GitHub CLI (`gh`: https://cli.github.com/) or GitLab CLI (`glab`) and authenticate."
+    else:
+        pr_status = "info"
+        pr_detail = "Not installed (only needed if you switch factory/config.json deliveryMode to 'pr')"
+        pr_fix = None
+    checks.append(
+        {
+            "id": "prCli",
+            "label": "PR CLI (gh / glab)",
+            "required": pr_required,
+            "requiredFor": "pr-delivery" if pr_required else "optional",
+            "ok": pr_ok if pr_required else True,
+            "status": pr_status,
+            "detail": pr_detail,
+            "fix": pr_fix,
+        }
+    )
+
+    missing_required = [c["id"] for c in checks if c["required"] and not c["ok"]]
+    warnings = [c["id"] for c in checks if not c["required"] and c["status"] == "warn"]
+    all_required_ok = len(missing_required) == 0
+
+    return {
+        "ok": all_required_ok,
+        "featureReady": all_required_ok and speckit_ok,
+        "missingRequired": missing_required,
+        "warnings": warnings,
+        "checks": checks,
+    }
+
+
+def format_prerequisites_report(target: Path, prereqs: dict) -> str:
+    """Format a cross-platform human-readable prerequisites checklist."""
+    tag_map = {"pass": "[PASS]", "fail": "[FAIL]", "warn": "[WARN]", "info": "[INFO]"}
+    lines = [
+        f"SpecForge Prerequisites Check -- {target}",
+        "-" * 60,
+    ]
+    for check in prereqs["checks"]:
+        tag = tag_map.get(check["status"], "[INFO]")
+        lines.append(f"{tag} {check['label']}: {check['detail']}")
+        if check.get("fix"):
+            lines.append(f"       Fix: {check['fix']}")
+    lines.append("-" * 60)
+    if prereqs["ok"] and prereqs["featureReady"]:
+        lines.append("Result: READY (all required prerequisites and Spec Kit detected).")
+    elif prereqs["ok"]:
+        lines.append(
+            "Result: READY FOR NON-SDD TRACKS (fix/refactor/quick); "
+            "initialize Spec Kit before running full feature jobs."
+        )
+    else:
+        missing = ", ".join(prereqs["missingRequired"])
+        lines.append(f"Result: NOT READY (missing required: {missing}).")
+    return "\n".join(lines)
+
+
 def copy_if_missing(src: Path, dst: Path, force: bool, created: list[str], skipped: list[str]) -> None:
     if dst.exists() and not force:
         skipped.append(str(dst))
@@ -499,6 +722,11 @@ def main() -> int:
         action="store_true",
         help="Include stack/check auto-discovery and agent-readiness doctor report.",
     )
+    parser.add_argument(
+        "--prereqs",
+        action="store_true",
+        help="Print a human-readable prerequisites checklist (implies --check-only) and exit non-zero if any required prerequisite is missing.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -513,7 +741,7 @@ def main() -> int:
     created: list[str] = []
     skipped: list[str] = []
 
-    if not args.check_only:
+    if not args.check_only and not args.prereqs:
         factory_dir.mkdir(parents=True, exist_ok=True)
         copy_if_missing(assets_dir / "board.json", factory_dir / "board.json", args.force_board, created, skipped)
         copy_if_missing(assets_dir / "dashboard.html", factory_dir / "dashboard.html", args.force, created, skipped)
@@ -533,6 +761,11 @@ def main() -> int:
     git_info = detect_git_info(target)
     speckit_info = detect_speckit_info(target)
     config_info = load_factory_config(target)
+    prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info)
+
+    if args.prereqs:
+        print(format_prerequisites_report(target, prereqs_info))
+        return 0 if prereqs_info["ok"] else 1
 
     # Validate board.json if present (support UTF-8 with or without BOM consistently with board.py)
     board_path = factory_dir / "board.json"
@@ -562,6 +795,7 @@ def main() -> int:
         },
         "git": git_info,
         "speckit": speckit_info,
+        "prerequisites": prereqs_info,
     }
     if args.doctor:
         result["doctor"] = run_doctor(target, git_info, speckit_info, config_info)

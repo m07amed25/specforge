@@ -222,6 +222,43 @@ class TestInitFactory(unittest.TestCase):
             self.assertIsInstance(doctor["score"], int)
             self.assertIsInstance(doctor["recommendations"], list)
 
+    def test_prerequisites_in_json_and_cli_mode_ready_and_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            # Non-git directory: JSON includes prerequisites with ok=False, --prereqs exits 1 without scaffolding
+            proc_json = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            self.assertEqual(proc_json.returncode, 0, proc_json.stderr)
+            data = json.loads(proc_json.stdout)
+            prereqs = data["prerequisites"]
+            self.assertFalse(prereqs["ok"])
+            self.assertFalse(prereqs["featureReady"])
+            self.assertIn("gitRepo", prereqs["missingRequired"])
+            self.assertIn("speckit", prereqs["warnings"])
+
+            proc_cli_fail = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--prereqs"], root)
+            self.assertEqual(proc_cli_fail.returncode, 1)
+            self.assertIn("[FAIL] Git repository & base branch", proc_cli_fail.stdout)
+            self.assertIn("Fix:", proc_cli_fail.stdout)
+            self.assertIn("Result: NOT READY", proc_cli_fail.stdout)
+            self.assertFalse((root / "factory").exists())
+
+            # Initialize git (without Spec Kit): --prereqs exits 0 with warning for SDD feature track
+            init_git_repo(root, branch="main")
+            proc_cli_warn = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--prereqs"], root)
+            self.assertEqual(proc_cli_warn.returncode, 0, proc_cli_warn.stderr)
+            self.assertIn("[PASS] Git repository & base branch", proc_cli_warn.stdout)
+            self.assertIn("[WARN] GitHub Spec Kit (.specify/)", proc_cli_warn.stdout)
+            self.assertIn("READY FOR NON-SDD TRACKS", proc_cli_warn.stdout)
+            self.assertFalse((root / "factory").exists())
+
+            # Add .specify/: --prereqs reports full READY
+            (root / ".specify").mkdir()
+            proc_cli_ok = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--prereqs"], root)
+            self.assertEqual(proc_cli_ok.returncode, 0, proc_cli_ok.stderr)
+            self.assertIn("[PASS] GitHub Spec Kit (.specify/)", proc_cli_ok.stdout)
+            self.assertIn("Result: READY (all required prerequisites and Spec Kit detected).", proc_cli_ok.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

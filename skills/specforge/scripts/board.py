@@ -157,6 +157,44 @@ def _resolve_job_profile_settings(job: dict, config: dict) -> tuple[list[str], i
     return roles, max_rounds
 
 
+def _sync_risk_from_checks(job: dict, checks_data: dict | None) -> dict | None:
+    if not isinstance(checks_data, dict):
+        return None
+    br = checks_data.get("blastRadius")
+    if not isinstance(br, dict) or not br.get("enabled", True):
+        return None
+    summary = br.get("summary") if isinstance(br.get("summary"), dict) else {}
+    risk = {
+        "tier": str(br.get("tier") or "LOW"),
+        "score": int(br.get("score") or 0),
+        "requiresHumanApproval": bool(br.get("requiresHumanApproval", False)),
+        "impactedDependents": int(summary.get("impactedDependents") or 0),
+        "autoRoutedRoles": [str(r) for r in br.get("autoRoutedRoles", []) if str(r).strip()],
+    }
+    job["risk"] = risk
+    return risk
+
+
+def _merge_auto_routed_roles(base_roles: list[str], checks_data: dict | None, config: dict) -> tuple[list[str], list[str]]:
+    br_cfg = config.get("blastRadius") if isinstance(config.get("blastRadius"), dict) else {}
+    if not br_cfg.get("enabled", True) or not br_cfg.get("autoRouteRoles", True):
+        return list(base_roles), []
+    if not isinstance(checks_data, dict):
+        return list(base_roles), []
+    br = checks_data.get("blastRadius")
+    if not isinstance(br, dict) or not br.get("enabled", True) or not br.get("autoRouteRolesEnabled", True):
+        return list(base_roles), []
+
+    effective = list(base_roles)
+    added: list[str] = []
+    for r in br.get("autoRoutedRoles", []):
+        role = str(r).strip().lower()
+        if role and role not in effective:
+            effective.append(role)
+            added.append(role)
+    return effective, added
+
+
 def _allowed_next_stages(job: dict, current: str) -> set[str]:
     allowed = set(ALLOWED_TRANSITIONS.get(current, set()))
     if job.get("jobType", "feature") in ("bugfix", "refactor", "quick"):
@@ -318,7 +356,8 @@ def cmd_transition(args: argparse.Namespace) -> int:
     current = job["stage"]
     target_stage = args.stage
     config = load_factory_config(target)
-    roles, max_rounds = _resolve_job_profile_settings(job, config)
+    base_roles, max_rounds = _resolve_job_profile_settings(job, config)
+    roles = list(job.get("effectiveRoles") or base_roles)
     wt_path = job.get("worktreePath")
     branch = job.get("branch", f"factory/{args.job}")
 
@@ -418,7 +457,25 @@ def cmd_transition(args: argparse.Namespace) -> int:
                         file=sys.stderr,
                     )
                     return 2
+                br = checks_info["data"].get("blastRadius")
+                if isinstance(br, dict) and br.get("requiresHumanApproval") is True:
+                    print(
+                        json.dumps(
+                            {
+                                "ok": False,
+                                "error": (
+                                    f"Blast-radius risk gate failed: {br.get('tier', 'CRITICAL')} risk "
+                                    f"({br.get('score', 0)}/100) requires explicit human approval "
+                                    f"(/specforge approve {args.job} or --override)"
+                                ),
+                                "blastRadius": br,
+                            }
+                        ),
+                        file=sys.stderr,
+                    )
+                    return 2
                 job["checksStatus"] = "PASS"
+                _sync_risk_from_checks(job, checks_info["data"])
 
     now = utc_now()
     job["stage"] = target_stage
@@ -463,7 +520,11 @@ def cmd_start_round(args: argparse.Namespace) -> int:
         return 2
 
     config = load_factory_config(target)
-    roles, _ = _resolve_job_profile_settings(job, config)
+    base_roles, _ = _resolve_job_profile_settings(job, config)
+    checks_info = _load_checks_report(target, job)
+    checks_data = checks_info["data"] if checks_info else None
+    roles, auto_routed = _merge_auto_routed_roles(base_roles, checks_data, config)
+    _sync_risk_from_checks(job, checks_data)
 
     next_round = args.round if args.round else int(job.get("round") or 0) + 1
     pending = {role: "pending" for role in roles}
@@ -471,6 +532,8 @@ def cmd_start_round(args: argparse.Namespace) -> int:
 
     job["stage"] = "review"
     job["round"] = next_round
+    job["effectiveRoles"] = roles
+    job["autoRoutedRoles"] = auto_routed
     job["reviews"] = dict(pending)
     history = job.setdefault("roundHistory", [])
     existing = next((r for r in history if r.get("round") == next_round), None)
@@ -487,7 +550,19 @@ def cmd_start_round(args: argparse.Namespace) -> int:
     _append_stage_history(job, "review", now)
     job["updatedAt"] = now
     save_board_atomic(board_path, board)
-    print(json.dumps({"ok": True, "round": next_round, "roundDir": str(round_dir), "job": job}, indent=2))
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "round": next_round,
+                "roundDir": str(round_dir),
+                "effectiveRoles": roles,
+                "autoRoutedRoles": auto_routed,
+                "job": job,
+            },
+            indent=2,
+        )
+    )
     return 0
 
 
@@ -496,7 +571,8 @@ def cmd_record_round(args: argparse.Namespace) -> int:
     board_path, board = load_board(target)
     job = find_job(board, args.job)
     config = load_factory_config(target)
-    roles, max_rounds = _resolve_job_profile_settings(job, config)
+    base_roles, max_rounds = _resolve_job_profile_settings(job, config)
+    roles = list(job.get("effectiveRoles") or base_roles)
 
     report = inspect_round(
         target,
@@ -567,6 +643,7 @@ def cmd_update_metrics(args: argparse.Namespace) -> int:
     checks_info = _load_checks_report(target, job)
     if checks_info is not None:
         job["checksStatus"] = "PASS" if checks_info["data"].get("ok") is True else "FAIL"
+        _sync_risk_from_checks(job, checks_info["data"])
 
     metrics = job.setdefault("metrics", {})
     metrics["commits"] = commits
