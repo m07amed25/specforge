@@ -58,7 +58,7 @@ python3 skills/specforge/scripts/serve_dashboard.py --target .
 
 *(Or use plain `python3 -m http.server` from the repository root → `http://localhost:8000/factory/dashboard.html`.)*
 
-The dashboard polls `board.json` every 5 seconds with zero flicker, adapts to light & dark themes, tracks job tracks (`feature`/`bugfix`/`refactor`/`quick`), **Blast-Radius Risk badges** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`) & `auto`-routed specialist tags, PR links, programmatic check status, live `backlog.md`, **Factory Analytics** (first-pass rate, reviewer catch rate, stage durations), keyboard shortcuts (`/` search, `r` refresh, `Esc` close), and renders Markdown & diffs safely inline.
+The dashboard polls `board.json` every 5 seconds with zero flicker, adapts to light & dark themes, tracks job tracks (`feature`/`bugfix`/`refactor`/`quick`), **Blast-Radius Risk badges** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), `auto`-routed specialist tags, **HITL Gate & Token/Cost Budget pills**, PR links, programmatic check status, live `backlog.md`, **Factory Analytics** (first-pass rate, rework rate, token/cost spend, reviewer catch rate, stage durations), keyboard shortcuts (`/` search, `r` refresh, `Esc` close), and renders Markdown & diffs safely inline.
 
 ---
 
@@ -142,7 +142,9 @@ Only the **orchestrator** may mutate `factory/board.json` (via `scripts/board.py
   },
   "runtimeChecks": {
     "smoke": "npx playwright test --grep @smoke"
-  }
+  },
+  "gates": { "afterPlan": false, "afterTasks": false, "beforeMerge": false },
+  "budgets": { "maxTokensPerJob": 500000, "maxCostUsdPerJob": 5.0, "warnAtPct": 80, "haltOnExceed": true }
 }
 ```
 

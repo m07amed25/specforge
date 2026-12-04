@@ -126,6 +126,17 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
   "runtimeChecks": {
     "smoke": "npx playwright test --grep @smoke",
     "health": { "url": "http://127.0.0.1:3000/health", "expectStatus": 200, "expectBody": "ok" }
+  },
+  "gates": {
+    "afterPlan": false,
+    "afterTasks": false,
+    "beforeMerge": false
+  },
+  "budgets": {
+    "maxTokensPerJob": 500000,
+    "maxCostUsdPerJob": 5.0,
+    "warnAtPct": 80,
+    "haltOnExceed": true
   }
 }
 ```
@@ -142,6 +153,8 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 - `verification`: Configures diff-aware coverage thresholds (`minDiffCoverage`, `coverageReportPath`, `requireCoverageReport` supporting LCOV `lcov.info` & Cobertura `coverage.xml`) and `requireBugfixTddEvidence` (verifies regression test changes + `## Red-to-Green TDD Evidence` in `build.md` for `bugfix` tracks).
 - `architectureRules`: Deterministic layer/dependency guardrails enforced by `run_checks.py` (`forbiddenImports`, `forbiddenDependencies`, `maxNewDependencies`).
 - `runtimeChecks`: Optional command-based (Playwright/smoke tests with console-error detection) or HTTP contract probes (`url`, `expectStatus`, `expectBody`) run by `run_checks.py` alongside `factory/jobs/<job-id>/evidence/` artifact inventorying.
+- `gates`: Optional human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`; also configurable per-job via `create-job --pause-after plan|tasks|merge`). `board.py transition` programmatically blocks progression until `board.py approve-gate --job <id> --gate <gate>` (or `--override`).
+- `budgets`: Optional per-job token/USD cost caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `warnAtPct`, `haltOnExceed`). Usage is recorded via `board.py record-usage` and surfaced in `dashboard.html`; when exceeded with `haltOnExceed: true`, `board.py transition` blocks forward active stages until human escalation/override.
 
 ## Valid Enum Values
 

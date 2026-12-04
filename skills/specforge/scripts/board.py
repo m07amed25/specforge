@@ -297,6 +297,22 @@ def cmd_create_job(args: argparse.Namespace) -> int:
     pending_reviews = {role: "pending" for role in profile["roles"]}
     initial_sdd_phase = "reproduce" if job_type == "bugfix" else ("characterize" if job_type == "refactor" else "specify")
 
+    cfg_gates = config.get("gates") if isinstance(config.get("gates"), dict) else {}
+    job_gates = {
+        "afterPlan": bool(cfg_gates.get("afterPlan", False)),
+        "afterTasks": bool(cfg_gates.get("afterTasks", False)),
+        "beforeMerge": bool(cfg_gates.get("beforeMerge", False)),
+    }
+    for raw_g in getattr(args, "pause_after", None) or []:
+        for tok in str(raw_g).split(","):
+            g = tok.strip().lower()
+            if g == "plan":
+                job_gates["afterPlan"] = True
+            elif g == "tasks":
+                job_gates["afterTasks"] = True
+            elif g == "merge":
+                job_gates["beforeMerge"] = True
+
     job = {
         "id": args.id,
         "title": args.title,
@@ -319,6 +335,8 @@ def cmd_create_job(args: argparse.Namespace) -> int:
         "roundHistory": [],
         "decision": "pending",
         "escalationReason": None,
+        "gates": job_gates,
+        "approvedGates": [],
         "stageHistory": [{"stage": "specifying", "enteredAt": now, "exitedAt": None}],
         "metrics": {
             "reworkCount": 0,
@@ -383,6 +401,87 @@ def cmd_transition(args: argparse.Namespace) -> int:
 
     # Enforce programmatic gates unless --override is explicitly provided
     if not args.override:
+        # Budget cap guardrail: halt forward progression if budget exceeded
+        budgets_cfg = config.get("budgets") if isinstance(config.get("budgets"), dict) else {}
+        telemetry = job.get("telemetry") if isinstance(job.get("telemetry"), dict) else {}
+        if (
+            budgets_cfg.get("haltOnExceed", True)
+            and telemetry.get("budgetExceeded") is True
+            and target_stage not in ("needs-human", "cancelled")
+        ):
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": (
+                            f"Budget cap exceeded for job '{args.job}' "
+                            f"({telemetry.get('totalTokens', 0)} tokens, ${telemetry.get('costUsd', 0.0):.4f}). "
+                            f"Escalate to needs-human or pass --override after human confirmation."
+                        ),
+                        "telemetry": telemetry,
+                    }
+                ),
+                file=sys.stderr,
+            )
+            return 2
+
+        # Human checkpoint gates (config.gates / --pause-after)
+        cfg_gates = config.get("gates") if isinstance(config.get("gates"), dict) else {}
+        job_gates = job.get("gates") if isinstance(job.get("gates"), dict) else {}
+        approved_gates = set(job.get("approvedGates") or [])
+        effective_after_plan = bool(job_gates.get("afterPlan") or cfg_gates.get("afterPlan"))
+        effective_after_tasks = bool(job_gates.get("afterTasks") or cfg_gates.get("afterTasks"))
+        effective_before_merge = bool(job_gates.get("beforeMerge") or cfg_gates.get("beforeMerge"))
+
+        if target_stage == "implementing" and current != "implementing":
+            if effective_after_plan and "plan" not in approved_gates:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": (
+                                f"Human checkpoint gate 'plan' is enabled. Review the plan and run "
+                                f"'board.py approve-gate --job {args.job} --gate plan' (or /specforge approve {args.job}) before implementing."
+                            ),
+                            "pendingGate": "plan",
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
+            if effective_after_tasks and "tasks" not in approved_gates:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": (
+                                f"Human checkpoint gate 'tasks' is enabled. Review tasks.md and run "
+                                f"'board.py approve-gate --job {args.job} --gate tasks' before implementing."
+                            ),
+                            "pendingGate": "tasks",
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
+
+        if current == "approving" and target_stage in ("merging", "pr-open"):
+            if effective_before_merge and "merge" not in approved_gates:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": (
+                                f"Human checkpoint gate 'merge' is enabled. Confirm via "
+                                f"'board.py approve-gate --job {args.job} --gate merge' or /specforge approve {args.job}."
+                            ),
+                            "pendingGate": "merge",
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
+
         if current == "review" and target_stage == "approving":
             round_num = int(job.get("round") or 0)
             if round_num < 1:
@@ -1018,6 +1117,102 @@ def cmd_generate_pr_body(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_approve_gate(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    board_path, board = load_board(target)
+    job = find_job(board, args.job)
+    gate = args.gate.strip().lower()
+    if gate not in ("plan", "tasks", "merge"):
+        print(json.dumps({"ok": False, "error": f"Invalid gate '{gate}'; expected plan|tasks|merge"}), file=sys.stderr)
+        return 1
+
+    now = utc_now()
+    approved = job.setdefault("approvedGates", [])
+    if gate not in approved:
+        approved.append(gate)
+    job.setdefault("gateHistory", []).append(
+        {"gate": gate, "approvedAt": now, "note": args.note or None}
+    )
+    if job.get("stage") == "needs-human" and job.get("escalationReason") and gate in job["escalationReason"].lower():
+        job["escalationReason"] = None
+    job["updatedAt"] = now
+    save_board_atomic(board_path, board)
+    print(json.dumps({"ok": True, "jobId": job["id"], "gate": gate, "approvedGates": approved}, indent=2))
+    return 0
+
+
+def cmd_record_usage(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    board_path, board = load_board(target)
+    job = find_job(board, args.job)
+    config = load_factory_config(target)
+    budgets = config.get("budgets") if isinstance(config.get("budgets"), dict) else {}
+
+    t_in = max(0, int(args.tokens_in or 0))
+    t_out = max(0, int(args.tokens_out or 0))
+    cost = max(0.0, float(args.cost_usd or 0.0))
+    stage_key = (args.stage or job.get("stage") or "unknown").strip().lower()
+
+    tel = job.setdefault(
+        "telemetry",
+        {
+            "tokensIn": 0,
+            "tokensOut": 0,
+            "totalTokens": 0,
+            "costUsd": 0.0,
+            "byStage": {},
+            "budgetPct": None,
+            "budgetWarning": False,
+            "budgetExceeded": False,
+        },
+    )
+    tel["tokensIn"] = int(tel.get("tokensIn", 0)) + t_in
+    tel["tokensOut"] = int(tel.get("tokensOut", 0)) + t_out
+    tel["totalTokens"] = tel["tokensIn"] + tel["tokensOut"]
+    tel["costUsd"] = round(float(tel.get("costUsd", 0.0)) + cost, 4)
+
+    by_stage = tel.setdefault("byStage", {})
+    st_entry = by_stage.setdefault(stage_key, {"tokens": 0, "costUsd": 0.0})
+    st_entry["tokens"] = int(st_entry.get("tokens", 0)) + t_in + t_out
+    st_entry["costUsd"] = round(float(st_entry.get("costUsd", 0.0)) + cost, 4)
+
+    max_tok = budgets.get("maxTokensPerJob")
+    max_cost = budgets.get("maxCostUsdPerJob")
+    warn_pct = int(budgets.get("warnAtPct") or 80)
+
+    pcts: list[float] = []
+    exceeded = False
+    if isinstance(max_tok, int) and max_tok > 0:
+        pcts.append((tel["totalTokens"] / max_tok) * 100.0)
+        if tel["totalTokens"] > max_tok:
+            exceeded = True
+    if isinstance(max_cost, (int, float)) and max_cost > 0:
+        pcts.append((tel["costUsd"] / float(max_cost)) * 100.0)
+        if tel["costUsd"] > float(max_cost):
+            exceeded = True
+
+    budget_pct = round(max(pcts), 1) if pcts else None
+    tel["budgetPct"] = budget_pct
+    tel["budgetExceeded"] = exceeded
+    tel["budgetWarning"] = bool(budget_pct is not None and budget_pct >= warn_pct)
+
+    job["updatedAt"] = utc_now()
+    save_board_atomic(board_path, board)
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "jobId": job["id"],
+                "telemetry": tel,
+                "budgetWarning": tel["budgetWarning"],
+                "budgetExceeded": tel["budgetExceeded"],
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def cmd_recover(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     _, board = load_board(target)
@@ -1066,6 +1261,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument("--issue")
     p_create.add_argument("--worktree-path")
     p_create.add_argument("--delivery-mode", choices=sorted(VALID_DELIVERY_MODES))
+    p_create.add_argument(
+        "--pause-after",
+        action="append",
+        default=[],
+        help="Enable human checkpoint gate(s): plan, tasks, merge (repeatable or comma-separated).",
+    )
     p_create.set_defaults(func=cmd_create_job)
 
     p_trans = sub.add_parser("transition", help="Validate and apply a stage transition atomically.")
@@ -1130,6 +1331,23 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr_body.add_argument("--base-branch")
     p_pr_body.add_argument("--output", help="Optional custom output path (default: factory/jobs/<job-id>/pr-body.md).")
     p_pr_body.set_defaults(func=cmd_generate_pr_body)
+
+    p_gate = sub.add_parser("approve-gate", help="Approve a configured human checkpoint gate (plan|tasks|merge).")
+    p_gate.add_argument("--target", default=".")
+    p_gate.add_argument("--job", required=True)
+    p_gate.add_argument("--gate", required=True, choices=["plan", "tasks", "merge"])
+    p_gate.add_argument("--note", help="Optional human approval note.")
+    p_gate.set_defaults(func=cmd_approve_gate)
+
+    p_usage = sub.add_parser("record-usage", help="Accumulate token & USD cost telemetry and evaluate budget caps.")
+    p_usage.add_argument("--target", default=".")
+    p_usage.add_argument("--job", required=True)
+    p_usage.add_argument("--tokens-in", type=int, default=0)
+    p_usage.add_argument("--tokens-out", type=int, default=0)
+    p_usage.add_argument("--cost-usd", type=float, default=0.0)
+    p_usage.add_argument("--stage", help="Stage name to attribute usage to (defaults to current job stage).")
+    p_usage.add_argument("--role", help="Optional role name for auditability.")
+    p_usage.set_defaults(func=cmd_record_usage)
 
     p_cl = sub.add_parser("changelog", help="Generate Markdown release notes from merged jobs.")
     p_cl.add_argument("--target", default=".")

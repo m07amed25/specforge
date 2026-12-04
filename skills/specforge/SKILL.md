@@ -134,6 +134,7 @@ Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), provi
 4. **Checklist** *(optional)* (`planning` / `checklist`) -> targeted checklists when warranted
 5. **Tasks** (`tasks` / `tasks`) -> dependency-ordered `- [ ] T001 ...` items in `tasks.md`
 6. **Analyze** (`analyzing` / `analyze`) -> zero CRITICAL findings; commit `specs/<JOB_ID>/` and `factory/jobs/<JOB_ID>/request.md` on `factory/<JOB_ID>`.
+7. **Interactive Plan / Tasks Checkpoint Gate (if enabled)**: If `config.gates.afterPlan` / `config.gates.afterTasks` (or `--pause-after plan|tasks`) is active and not yet approved, transition to `needs-human` with `--escalation-reason "Paused at 'plan' human checkpoint gate. Review specs/<JOB_ID>/plan.md and run /specforge approve <JOB_ID> to proceed."` and STOP. (`board.py transition` programmatically blocks entering `implementing` until `board.py approve-gate --target . --job "<JOB_ID>" --gate plan` is recorded.)
 
 ### Step 3: Implementation (`builder-<JOB_ID>`) & Programmatic Checks
 1. Transition board: `board.py transition --target . --job "<JOB_ID>" --stage implementing --sdd-phase implement`

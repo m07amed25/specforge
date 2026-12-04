@@ -1807,6 +1807,41 @@
         return '<span class="badge ' + cls + '" title="' + escapeHtml(parts.join(' · ')) + '">Risk: ' + escapeHtml(tier) + escapeHtml(score) + '</span>';
       }
 
+      function formatTokenCount(n) {
+        const num = Number(n) || 0;
+        if (num >= 1000000) return (num / 1000000).toFixed(2) + 'M';
+        if (num >= 1000) return (num / 1000).toFixed(1) + 'k';
+        return String(num);
+      }
+
+      function renderTelemetryBadge(job) {
+        const tel = job.telemetry;
+        if (!tel || (!tel.totalTokens && !tel.costUsd)) return '';
+        const cls = tel.budgetExceeded ? 'risk-critical' : (tel.budgetWarning ? 'risk-high' : 'decision-pending');
+        const parts = [];
+        if (tel.totalTokens) parts.push(formatTokenCount(tel.totalTokens) + ' tok');
+        if (tel.costUsd) parts.push('$' + Number(tel.costUsd).toFixed(2));
+        const tip = [
+          'Tokens: ' + (tel.totalTokens || 0) + ' (in: ' + (tel.tokensIn || 0) + ', out: ' + (tel.tokensOut || 0) + ')',
+          'Cost: $' + Number(tel.costUsd || 0).toFixed(4)
+        ];
+        if (typeof tel.budgetPct === 'number') tip.push('Budget used: ' + tel.budgetPct + '%');
+        if (tel.budgetExceeded) tip.push('BUDGET EXCEEDED');
+        return '<span class="badge ' + cls + '" title="' + escapeHtml(tip.join(' · ')) + '">' + escapeHtml(parts.join(' · ')) + '</span>';
+      }
+
+      function renderGateBadge(job) {
+        const gates = job.gates;
+        if (!gates || typeof gates !== 'object') return '';
+        const approved = Array.isArray(job.approvedGates) ? job.approvedGates : [];
+        const pending = [];
+        if (gates.afterPlan && approved.indexOf('plan') === -1) pending.push('plan');
+        if (gates.afterTasks && approved.indexOf('tasks') === -1) pending.push('tasks');
+        if (gates.beforeMerge && approved.indexOf('merge') === -1) pending.push('merge');
+        if (!pending.length) return '';
+        return '<span class="badge stage-rework" title="Configured human checkpoint gate(s) awaiting approval">Gate: ' + escapeHtml(pending.join(', ')) + '</span>';
+      }
+
       function renderPrMeta(job) {
         if (!job.prUrl) return '';
         const safe = sanitizeHref(job.prUrl);
@@ -1888,6 +1923,12 @@
         const avgLead = leadCount ? formatMinutes(totalLeadMs / leadCount) : '—';
 
         const totalReworks = jobs.reduce(function (acc, j) { return acc + Number((j.metrics && j.metrics.reworkCount) || 0); }, 0);
+        const reworkRatePct = reviewed.length ? Math.round((reviewed.filter(function (j) { return Number((j.metrics && j.metrics.reworkCount) || 0) > 0; }).length / reviewed.length) * 100) : 0;
+        const totalTokens = jobs.reduce(function (acc, j) { return acc + Number((j.telemetry && j.telemetry.totalTokens) || 0); }, 0);
+        const totalCostUsd = jobs.reduce(function (acc, j) { return acc + Number((j.telemetry && j.telemetry.costUsd) || 0); }, 0);
+        const spendDisplay = (totalTokens > 0 || totalCostUsd > 0)
+          ? (formatTokenCount(totalTokens) + ' / $' + totalCostUsd.toFixed(2))
+          : '—';
 
         const roleStats = {};
         const stageDurations = {};
@@ -1955,9 +1996,9 @@
           '<section>' +
             '<div class="analytics-summary-row">' +
               '<div class="kpi-card"><div class="kpi-label">First-Pass Review Rate</div><div class="kpi-value pass">' + firstPassPct + '%</div></div>' +
+              '<div class="kpi-card"><div class="kpi-label">Rework Rate / Cycles</div><div class="kpi-value warn">' + reworkRatePct + '% (' + totalReworks + ')</div></div>' +
               '<div class="kpi-card"><div class="kpi-label">Avg Merged Lead Time</div><div class="kpi-value accent">' + escapeHtml(avgLead) + '</div></div>' +
-              '<div class="kpi-card"><div class="kpi-label">Total Rework Cycles</div><div class="kpi-value warn">' + totalReworks + '</div></div>' +
-              '<div class="kpi-card"><div class="kpi-label">Merged / Total</div><div class="kpi-value">' + merged.length + '/' + jobs.length + '</div></div>' +
+              '<div class="kpi-card"><div class="kpi-label">Token / Cost Spend</div><div class="kpi-value">' + escapeHtml(spendDisplay) + '</div></div>' +
             '</div>' +
             '<div class="analytics-grid">' +
               '<div class="analytics-card"><h3>Reviewer Rework Trigger Rate</h3><div class="bar-list">' + roleRows + '</div></div>' +
@@ -2112,6 +2153,8 @@
                 '</div>' +
               '</div>' +
               '<div class="badges-right">' +
+                renderGateBadge(job) +
+                renderTelemetryBadge(job) +
                 renderRiskBadge(job) +
                 renderChecksBadge(job) +
                 '<span class="badge ' + getStageBadgeClass(job.stage) + '"><span class="badge-dot"></span>' + escapeHtml(job.stage) + '</span>' +

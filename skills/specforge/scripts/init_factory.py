@@ -53,6 +53,19 @@ DEFAULT_ARCHITECTURE_RULES: dict = {
     "maxNewDependencies": None,
 }
 
+DEFAULT_GATES: dict = {
+    "afterPlan": False,
+    "afterTasks": False,
+    "beforeMerge": False,
+}
+
+DEFAULT_BUDGETS: dict = {
+    "maxTokensPerJob": None,
+    "maxCostUsdPerJob": None,
+    "warnAtPct": 80,
+    "haltOnExceed": True,
+}
+
 FACTORY_STATE_PREFIXES = (
     "factory/",
     ".specify/feature.json",
@@ -137,6 +150,8 @@ def load_factory_config(target: Path) -> dict:
         "maxNewDependencies": None,
     }
     runtime_checks: dict = {}
+    gates: dict = dict(DEFAULT_GATES)
+    budgets: dict = dict(DEFAULT_BUDGETS)
     source = "defaults"
     warning: str | None = None
 
@@ -257,6 +272,24 @@ def load_factory_config(target: Path) -> dict:
                                 runtime_checks[k.strip().lower()] = v.strip()
                             elif isinstance(v, dict) and (v.get("command") or v.get("url")):
                                 runtime_checks[k.strip().lower()] = dict(v)
+                raw_gates = raw.get("gates")
+                if isinstance(raw_gates, dict):
+                    for gkey in ("afterPlan", "afterTasks", "beforeMerge"):
+                        if isinstance(raw_gates.get(gkey), bool):
+                            gates[gkey] = raw_gates[gkey]
+                raw_budgets = raw.get("budgets")
+                if isinstance(raw_budgets, dict):
+                    mt = raw_budgets.get("maxTokensPerJob")
+                    if isinstance(mt, int) and not isinstance(mt, bool) and mt > 0:
+                        budgets["maxTokensPerJob"] = mt
+                    mc = raw_budgets.get("maxCostUsdPerJob")
+                    if isinstance(mc, (int, float)) and not isinstance(mc, bool) and mc > 0:
+                        budgets["maxCostUsdPerJob"] = round(float(mc), 4)
+                    wp = raw_budgets.get("warnAtPct")
+                    if isinstance(wp, int) and not isinstance(wp, bool) and 1 <= wp <= 100:
+                        budgets["warnAtPct"] = wp
+                    if isinstance(raw_budgets.get("haltOnExceed"), bool):
+                        budgets["haltOnExceed"] = raw_budgets["haltOnExceed"]
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -277,6 +310,8 @@ def load_factory_config(target: Path) -> dict:
         "verification": verification,
         "architectureRules": architecture_rules,
         "runtimeChecks": runtime_checks,
+        "gates": gates,
+        "budgets": budgets,
     }
 
 

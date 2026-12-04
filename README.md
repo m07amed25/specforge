@@ -493,6 +493,17 @@ SpecForge works out of the box with zero configuration. To customize reviewer ro
   "runtimeChecks": {
     "smoke": "npx playwright test --grep @smoke",
     "health": { "url": "http://127.0.0.1:3000/health", "expectStatus": 200, "expectBody": "ok" }
+  },
+  "gates": {
+    "afterPlan": false,
+    "afterTasks": false,
+    "beforeMerge": false
+  },
+  "budgets": {
+    "maxTokensPerJob": 500000,
+    "maxCostUsdPerJob": 5.0,
+    "warnAtPct": 80,
+    "haltOnExceed": true
   }
 }
 ```
@@ -511,6 +522,8 @@ SpecForge works out of the box with zero configuration. To customize reviewer ro
 | `verification`       | TDD on for `bugfix`                                        | Enforces diff-aware coverage (`minDiffCoverage` on LCOV/Cobertura XML) and bugfix Red-to-Green TDD proof in `build.md`.                                                                         |
 | `architectureRules`  | `{}`                                                       | Deterministic layer boundaries (`forbiddenImports`) and dependency governance (`forbiddenDependencies`, `maxNewDependencies`).                                                                  |
 | `runtimeChecks`      | `{}`                                                       | Live UI/API smoke commands (with console-error detection) or HTTP contract probes, plus `factory/jobs/<job-id>/evidence/` artifact indexing.                                                    |
+| `gates`              | All `false`                                                | Configurable HITL checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`, or `--pause-after plan`) that pause for human sign-off via `board.py approve-gate`.                                    |
+| `budgets`            | Uncapped (`warnAtPct: 80`)                                 | Per-job token/USD caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `haltOnExceed`) tracked via `board.py record-usage` and displayed on `dashboard.html`.                                           |
 
 ---
 
@@ -546,6 +559,8 @@ python3 skills/specforge/scripts/board.py record-round     --target . --job "<jo
 python3 skills/specforge/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
 python3 skills/specforge/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
 python3 skills/specforge/scripts/board.py generate-pr-body --target . --job "<job-id>" [--base-branch "<branch>"] [--output "<path>"]
+python3 skills/specforge/scripts/board.py approve-gate     --target . --job "<job-id>" --gate plan|tasks|merge [--note "<note>"]
+python3 skills/specforge/scripts/board.py record-usage     --target . --job "<job-id>" [--tokens-in <N>] [--tokens-out <N>] [--cost-usd <F>] [--stage "<stage>"]
 python3 skills/specforge/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
 python3 skills/specforge/scripts/board.py complete-backlog --target . --job "<job-id>"
 python3 skills/specforge/scripts/board.py cancel-job       --target . --job "<job-id>" [--reason "<reason>"]
