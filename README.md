@@ -1,15 +1,87 @@
-# SpecForge
+<div align="center">
+  <br />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/specforge-horizontal-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/specforge-horizontal-light.svg" />
+    <img alt="SpecForge" src="assets/brand/specforge-horizontal-light.svg" width="460" />
+  </picture>
 
-**Turn any coding agent into a Spec Kit–powered, visually observable autonomous software factory.**
+  <h3>Turn any coding agent into a Spec Kit–powered, visually observable autonomous software factory.</h3>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Agent Skills Standard](https://img.shields.io/badge/Standard-agentskills.io-111827.svg)](https://agentskills.io)
-[![GitHub Spec Kit](https://img.shields.io/badge/Spec%20Kit-v1.4%2B-059669.svg)](https://github.com/github/spec-kit)
-[![Zero Dependencies](https://img.shields.io/badge/Runtime-Zero%20Deps-6366f1.svg)](#architecture)
+  <p>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111827?style=flat-square" alt="MIT License" /></a>
+    <a href="https://agentskills.io"><img src="https://img.shields.io/badge/Standard-agentskills.io-EA580C?style=flat-square" alt="Agent Skills Standard" /></a>
+    <a href="https://github.com/github/spec-kit"><img src="https://img.shields.io/badge/GitHub%20Spec%20Kit-v1.4%2B-059669?style=flat-square" alt="GitHub Spec Kit v1.4+" /></a>
+    <img src="https://img.shields.io/badge/Dependencies-Zero-334155?style=flat-square" alt="Zero Dependencies" />
+  </p>
 
-**SpecForge** runs feature requests end-to-end through **GitHub Spec Kit's native Spec-Driven Development lifecycle**, isolated Git feature branches, **4 parallel independent reviewers** (Security, UX, UI, Code) guarded by a programmatic **`WAIT FOR ALL`** barrier, bounded rework (max 2 rounds), an independent approval gate, safe merging, and a **zero-dependency live HTML dashboard**.
+  <p>
+    <a href="#install-in-10-seconds">Install</a> &middot;
+    <a href="#quick-start">Quick Start</a> &middot;
+    <a href="#how-it-works">How It Works</a> &middot;
+    <a href="#live-visual-dashboard">Dashboard</a> &middot;
+    <a href="#architecture">Architecture</a> &middot;
+    <a href="assets/brand/BRAND.md">Brand Kit</a>
+  </p>
+</div>
 
-Works with **any coding agent**: Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, GitHub Copilot, OpenCode, Windsurf, Cline, and more.
+---
+
+**SpecForge** runs feature requests end-to-end through **GitHub Spec Kit's native Spec-Driven Development lifecycle**, isolated Git feature branches, **4 parallel independent reviewers** (Security, UX, UI, Code) guarded by a programmatic **`WAIT FOR ALL`** barrier, bounded rework (max 2 rounds), an independent approval gate, safe merging, and a **single-file live HTML dashboard**.
+
+Works with **any coding agent** — Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, GitHub Copilot, OpenCode, Windsurf, Cline, and more.
+
+---
+
+## Install in 10 Seconds
+
+### Option 1 — Universal Agent Skill (`npx skills`) · Recommended
+
+Installs the `factory` skill across **40+ `agentskills.io`-compatible coding agents** with one command:
+
+```bash
+# Install globally across all your projects and agents
+npx skills add m07amed25/specforge -g
+
+# Or install into a single repository
+npx skills add m07amed25/specforge
+```
+
+### Option 2 — GitHub Spec Kit Extension (`specify extension add`)
+
+Automatically registers `/speckit-factory-run` and `/speckit-factory-init` for **whichever of the 30+ Spec Kit integrations** your repository uses:
+
+```bash
+specify extension add --from https://github.com/m07amed25/specforge
+```
+
+### Option 3 — Manual Global Install
+
+<details>
+<summary>macOS / Linux (Bash)</summary>
+
+```bash
+git clone https://github.com/m07amed25/specforge.git /tmp/specforge
+mkdir -p ~/.agents/skills
+cp -r /tmp/specforge/skills/factory ~/.agents/skills/factory
+```
+
+</details>
+
+<details>
+<summary>Windows (PowerShell)</summary>
+
+```powershell
+git clone https://github.com/m07amed25/specforge.git "$env:TEMP\specforge"
+New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
+Copy-Item -Recurse -Force "$env:TEMP\specforge\skills\factory" "$HOME\.agents\skills\factory"
+```
+
+</details>
+
+---
+
+## How It Works
 
 ```text
 Feature Request ─► Specify ─► Clarify ─► Plan ─► [Checklist] ─► Tasks ─► Analyze ─► Implement
@@ -22,88 +94,49 @@ Feature Request ─► Specify ─► Clarify ─► Plan ─► [Checklist] ─
                                                    needs-human
 ```
 
----
-
-## Install in 10 Seconds
-
-### 1. Universal Agent Skill (`npx skills`) — Recommended (40+ Agents)
-
-Installs the `factory` skill directly into **Claude Code, Antigravity, Codex CLI, Cursor, Gemini CLI, Copilot, OpenCode, Windsurf, Cline**, and any `agentskills.io`-compatible agent:
-
-```bash
-# Install globally across all your projects and agents
-npx skills add m07amed25/specforge -g
-
-# Or install into a single repository
-npx skills add m07amed25/specforge
-```
-
-### 2. GitHub Spec Kit Extension (`specify extension add`)
-
-Automatically registers `/speckit-factory-run` and `/speckit-factory-init` for **whichever of the 30+ Spec Kit agent integrations** your repo uses:
-
-```bash
-# Inside any Spec Kit-initialized repository
-specify extension add --from https://github.com/m07amed25/specforge
-```
-
-### 3. Manual Global Install (No `npx` Required)
-
-```bash
-git clone https://github.com/m07amed25/specforge.git /tmp/specforge
-mkdir -p ~/.agents/skills
-cp -r /tmp/specforge/skills/factory ~/.agents/skills/factory
-```
-
-<details>
-<summary>PowerShell (Windows)</summary>
-
-```powershell
-git clone https://github.com/m07amed25/specforge.git "$env:TEMP\specforge"
-New-Item -ItemType Directory -Force -Path "$HOME\.agents\skills" | Out-Null
-Copy-Item -Recurse -Force "$env:TEMP\specforge\skills\factory" "$HOME\.agents\skills\factory"
-```
-
-</details>
+| Principle | How SpecForge Enforces It |
+|---|---|
+| **Zero Agent Lock-In** | Auto-adapts to Claude Code (`Agent` + `SendMessage`), Antigravity (`invoke_subagent` + `send_message`), native subagents, or strict isolated single-role passes — and auto-detects `.specify/integration.json` separators (`-` vs `.`) and script types (`ps`/`sh`/`py`). |
+| **Native Spec Kit Only** | Never duplicates or fakes Spec Kit artifacts. Canonical `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, `contracts/`, and `checklists/` stay strictly in `specs/<job-id>/`. |
+| **Programmatic `WAIT FOR ALL`** | `scripts/validate_round.py` verifies all four review files exist and start with `VERDICT: PASS` or `VERDICT: CHANGES` before any state transition — missing or malformed reviews are never treated as `PASS`. |
+| **Sole Board Writer** | Only the orchestrator writes `factory/board.json` (atomic UTF-8 without BOM). Reviewers and the approver are read-only on codebase and specs. |
+| **Bounded Rework & Escalation** | Maximum **2** review rounds. Resumes the same named `builder-<job-id>` on rework; escalates unresolved security, correctness, or merge issues to `needs-human`. |
+| **Git Safety First** | Never discards uncommitted user changes, never force-pushes, detects your default branch dynamically, and aborts cleanly on merge conflicts. |
 
 ---
 
-## Quick Start in Any Repository
+## Quick Start
 
-1. **Ensure Git has an initial commit and GitHub Spec Kit is initialized** for your preferred agent:
+1. **Initialize Git & GitHub Spec Kit** in any target repository:
    ```bash
    specify init --here --integration claude   # or codex, cursor-agent, gemini, copilot, opencode, generic
    ```
 
-2. **Invoke the `factory` skill in your coding agent**:
-   | Command | What it does |
+2. **Invoke the `factory` skill** inside your coding agent:
+
+   | Command | Action |
    |---|---|
    | `/factory Add API rate limiting` | Runs full SDD -> build -> 4 parallel reviews -> approval -> safe merge |
    | `/factory next` | Picks the first unchecked item in `factory/backlog.md` and checks it off only after merge |
-   | `/factory status` | Displays board status and recovers interrupted jobs from on-disk checkpoints |
+   | `/factory status` | Prints board status and recovers interrupted jobs from on-disk checkpoints |
    | `/factory rework <job-id> <note>` | Updates specs if needed, resumes `builder-<job-id>`, and runs a fresh review round |
-   | `/factory approve <job-id>` | Surfaces unresolved risks from a `needs-human` job and safely merges after explicit confirmation |
+   | `/factory approve <job-id>` | Surfaces unresolved risks from a `needs-human` job and merges safely after explicit confirmation |
 
    > On first run, `scripts/init_factory.py` automatically scaffolds `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, and `factory/README.md` without overwriting existing files.
 
-3. **Launch the Live Visual Dashboard** (zero build step, zero frameworks, zero CDNs):
-   ```bash
-   # From repository root (recommended — loads both specs/ and factory/jobs/ inline)
-   python3 -m http.server
-   # Open http://localhost:8000/factory/dashboard.html
-   ```
-   *(Or `cd factory && python3 -m http.server` -> `http://localhost:8000/dashboard.html`. On Windows use `python`.)*
-
 ---
 
-## Why SpecForge?
+## Live Visual Dashboard
 
-- **Zero Agent Lock-In**: Auto-adapts to your agent's delegation model (`Agent` + `SendMessage` in Claude Code, `invoke_subagent` + `send_message` in Antigravity, native subagents or strict isolated role passes in other agents) and auto-detects `.specify/integration.json` command separators (`-` vs `.`) and script types (`ps` / `sh` / `py`).
-- **Native GitHub Spec Kit Only**: Never fakes or duplicates Spec Kit artifacts. Canonical `spec.md`, `plan.md`, `tasks.md`, `research.md`, `data-model.md`, `contracts/`, and `checklists/` stay strictly in `specs/<job-id>/`.
-- **Programmatic `WAIT FOR ALL` Barrier**: `scripts/validate_round.py` verifies all four review files exist and begin with `VERDICT: PASS` or `VERDICT: CHANGES` before any state transition — missing or malformed reviews are never treated as `PASS`.
-- **Sole Board Writer & Strict Write Boundaries**: Only the orchestrator writes `factory/board.json` (atomic UTF-8 without BOM). Reviewers and the approver are strictly read-only on codebase and specs.
-- **Git Safety First**: Never overwrites uncommitted user changes, never force-pushes, dynamically detects your default branch, and aborts cleanly on merge conflicts.
-- **Self-Contained Visual Dashboard**: Single-file `factory/dashboard.html` with 5s live polling, 9-stage pipeline visualization, independent per-round reviewer chips, and an XSS-safe Markdown artifact viewer.
+`factory/dashboard.html` is a **single self-contained HTML/CSS/JS file** with zero build steps, zero frameworks, and zero CDNs. It polls `board.json` every 5 seconds, renders the 9-stage workflow pipeline and independent per-round Security/UX/UI/Code verdict chips, and includes an XSS-safe Markdown viewer for all `specs/` and `factory/jobs/` artifacts.
+
+```bash
+# Recommended: serve from repository root (loads both specs/ and factory/jobs/ inline)
+python3 -m http.server
+# Open http://localhost:8000/factory/dashboard.html
+```
+
+*(Or `cd factory && python3 -m http.server` -> `http://localhost:8000/dashboard.html`. On Windows use `python`.)*
 
 ---
 
@@ -115,6 +148,8 @@ specforge/
 ├── CLAUDE.md                        # Claude Code entry pointer
 ├── extension.yml                    # GitHub Spec Kit extension manifest
 ├── commands/                        # Spec Kit extension commands (speckit.factory.run, speckit.factory.init)
+├── assets/
+│   └── brand/                       # Master SVGs, light/dark lockups, favicons, social preview & BRAND.md
 ├── skills/
 │   └── factory/                     # Canonical Open Agent Skill (agentskills.io / npx skills)
 │       ├── SKILL.md                 # Cross-agent orchestrator + Runtime Adapter
@@ -130,8 +165,10 @@ specforge/
 └── factory/                         # Ready-to-run local factory board, backlog, dashboard & docs
 ```
 
-See [`factory/README.md`](factory/README.md) for the complete 3–5 minute operational guide.
+See [`factory/README.md`](factory/README.md) for the complete 3–5 minute operational guide, and [`assets/brand/BRAND.md`](assets/brand/BRAND.md) for the logo kit, colour palette, and usage guidelines.
+
+---
 
 ## License
 
-[MIT](LICENSE) © 2026 [Mohamed Reda Ali (`m07amed25`)](https://github.com/m07amed25)
+[MIT](LICENSE) &copy; 2026 [Mohamed Reda Ali (`m07amed25`)](https://github.com/m07amed25)
