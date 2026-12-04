@@ -82,15 +82,38 @@ Copy-Item -Recurse -Force "$env:TEMP\specforge\skills\factory" "$HOME\.agents\sk
 
 ## How It Works
 
-```text
-Feature Request ─► Specify ─► Clarify ─► Plan ─► [Checklist] ─► Tasks ─► Analyze ─► Implement
-                                                                                        │
-                                     Merge ◄─ Approver ◄─ WAIT FOR ALL ◄─ 4 Parallel Reviews
-                                                 │              │          (Security · UX · UI · Code)
-                                             ESCALATE        CHANGES (max 2 rounds ─► resume builder)
-                                                 └──────┬───────┘
-                                                        ▼
-                                                   needs-human
+```mermaid
+flowchart TD
+    REQ(["Feature Request"]) --> SPEC["1. Specify"]
+    SPEC --> CLAR["2. Clarify"]
+    CLAR --> PLAN["3. Plan & Checklist"]
+    PLAN --> TASKS["4. Tasks"]
+    TASKS --> ANALYZE["5. Analyze"]
+    ANALYZE --> BUILD["6. Implement (builder-job-id)"]
+
+    BUILD --> REV_SEC["Security Review"]
+    BUILD --> REV_UX["UX Review"]
+    BUILD --> REV_UI["UI Design Review"]
+    BUILD --> REV_CODE["Code Quality Review"]
+
+    REV_SEC --> BARRIER{"WAIT FOR ALL Barrier"}
+    REV_UX --> BARRIER
+    REV_UI --> BARRIER
+    REV_CODE --> BARRIER
+
+    BARRIER -- "All 4 PASS" --> APPROVER{"Approver Gate"}
+    BARRIER -- "Any CHANGES (Round 1)" --> REWORK["Update SDD & Resume Same Builder"]
+    REWORK --> BUILD
+    BARRIER -- "Any CHANGES (Round 2)" --> HUMAN(["needs-human"])
+
+    APPROVER -- "APPROVE" --> MERGE(["Safe Merge to Default Branch"])
+    APPROVER -- "ESCALATE" --> HUMAN
+
+    style REQ fill:#111827,stroke:#334155,color:#F8FAFC
+    style BUILD fill:#EA580C,stroke:#C2410C,color:#FFFFFF
+    style BARRIER fill:#1E293B,stroke:#F97316,color:#F8FAFC
+    style MERGE fill:#059669,stroke:#047857,color:#FFFFFF
+    style HUMAN fill:#DC2626,stroke:#B91C1C,color:#FFFFFF
 ```
 
 | Principle | How SpecForge Enforces It |
