@@ -40,6 +40,19 @@ DEFAULT_BLAST_RADIUS: dict = {
     "customRoleTriggers": {},
 }
 
+DEFAULT_VERIFICATION: dict = {
+    "minDiffCoverage": None,
+    "coverageReportPath": None,
+    "requireCoverageReport": False,
+    "requireBugfixTddEvidence": True,
+}
+
+DEFAULT_ARCHITECTURE_RULES: dict = {
+    "forbiddenImports": [],
+    "forbiddenDependencies": [],
+    "maxNewDependencies": None,
+}
+
 FACTORY_STATE_PREFIXES = (
     "factory/",
     ".specify/feature.json",
@@ -117,6 +130,13 @@ def load_factory_config(target: Path) -> dict:
         **DEFAULT_BLAST_RADIUS,
         "customRoleTriggers": {},
     }
+    verification: dict = dict(DEFAULT_VERIFICATION)
+    architecture_rules: dict = {
+        "forbiddenImports": [],
+        "forbiddenDependencies": [],
+        "maxNewDependencies": None,
+    }
+    runtime_checks: dict = {}
     source = "defaults"
     warning: str | None = None
 
@@ -196,6 +216,47 @@ def load_factory_config(target: Path) -> dict:
                                 if clean_pats:
                                     custom_triggers[role_name.strip().lower()] = clean_pats
                         blast_radius["customRoleTriggers"] = custom_triggers
+                raw_ver = raw.get("verification")
+                if isinstance(raw_ver, dict):
+                    mc = raw_ver.get("minDiffCoverage")
+                    if isinstance(mc, (int, float)) and not isinstance(mc, bool) and 0 <= mc <= 100:
+                        verification["minDiffCoverage"] = mc
+                    cp = raw_ver.get("coverageReportPath")
+                    if isinstance(cp, str) and cp.strip():
+                        verification["coverageReportPath"] = cp.strip().replace("\\", "/")
+                    for bkey in ("requireCoverageReport", "requireBugfixTddEvidence"):
+                        if isinstance(raw_ver.get(bkey), bool):
+                            verification[bkey] = raw_ver[bkey]
+                raw_arch = raw.get("architectureRules")
+                if isinstance(raw_arch, dict):
+                    raw_fi = raw_arch.get("forbiddenImports")
+                    if isinstance(raw_fi, list):
+                        clean_fi = []
+                        for item in raw_fi:
+                            if isinstance(item, dict) and isinstance(item.get("from"), str) and isinstance(item.get("disallow"), list):
+                                dis = [str(d).strip() for d in item["disallow"] if isinstance(d, str) and d.strip()]
+                                if item["from"].strip() and dis:
+                                    entry = {"from": item["from"].strip().replace("\\", "/"), "disallow": dis}
+                                    if isinstance(item.get("reason"), str) and item["reason"].strip():
+                                        entry["reason"] = item["reason"].strip()
+                                    clean_fi.append(entry)
+                        architecture_rules["forbiddenImports"] = clean_fi
+                    raw_fd = raw_arch.get("forbiddenDependencies")
+                    if isinstance(raw_fd, list):
+                        architecture_rules["forbiddenDependencies"] = [
+                            d.strip() for d in raw_fd if isinstance(d, str) and d.strip()
+                        ]
+                    mnd = raw_arch.get("maxNewDependencies")
+                    if isinstance(mnd, int) and not isinstance(mnd, bool) and mnd >= 0:
+                        architecture_rules["maxNewDependencies"] = mnd
+                raw_rt = raw.get("runtimeChecks")
+                if isinstance(raw_rt, dict):
+                    for k, v in raw_rt.items():
+                        if isinstance(k, str) and k.strip():
+                            if isinstance(v, str) and v.strip():
+                                runtime_checks[k.strip().lower()] = v.strip()
+                            elif isinstance(v, dict) and (v.get("command") or v.get("url")):
+                                runtime_checks[k.strip().lower()] = dict(v)
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -213,6 +274,9 @@ def load_factory_config(target: Path) -> dict:
         "protectedPaths": protected_paths,
         "profiles": profiles,
         "blastRadius": blast_radius,
+        "verification": verification,
+        "architectureRules": architecture_rules,
+        "runtimeChecks": runtime_checks,
     }
 
 

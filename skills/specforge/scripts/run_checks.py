@@ -26,12 +26,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from blast_radius import analyze_blast_radius, render_blast_radius_markdown  # noqa: E402
+from blast_radius import (  # noqa: E402
+    analyze_blast_radius,
+    build_traceability_matrix,
+    render_blast_radius_markdown,
+    render_traceability_markdown,
+)
 from init_factory import (  # noqa: E402
     detect_git_info,
     detect_project_checks,
     load_factory_config,
     run_git,
+)
+from verify_rules import (  # noqa: E402
+    check_architecture_rules,
+    check_bugfix_tdd_evidence,
+    check_diff_coverage,
+    render_verification_extensions_markdown,
+    run_runtime_checks,
 )
 
 MAX_OUTPUT_CHARS = 4000
@@ -74,18 +86,18 @@ def _git_ref_exists(repo_dir: Path, ref: str) -> bool:
     return rc == 0
 
 
-def _resolve_worktree_from_board(target: Path, job_id: str) -> str | None:
+def _resolve_job_meta_from_board(target: Path, job_id: str) -> tuple[str | None, str | None]:
     board_path = target / "factory" / "board.json"
     if not board_path.is_file():
-        return None
+        return None, None
     try:
         board = json.loads(board_path.read_text(encoding="utf-8-sig"))
         for job in board.get("jobs", []):
             if job.get("id") == job_id:
-                return job.get("worktreePath")
+                return job.get("worktreePath"), job.get("jobType")
     except (OSError, json.JSONDecodeError):
         pass
-    return None
+    return None, None
 
 
 def _resolve_job_root(target: Path, worktree_path: str | None) -> Path:
@@ -323,6 +335,11 @@ def render_checks_markdown(report: dict) -> str:
     if report.get("blastRadius"):
         lines.extend(render_blast_radius_markdown(report["blastRadius"]))
 
+    lines.extend(render_verification_extensions_markdown(report))
+
+    if report.get("traceability") and report["traceability"].get("hasArtifacts"):
+        lines.extend(render_traceability_markdown(report["traceability"]))
+
     return "\n".join(lines) + "\n"
 
 
@@ -359,6 +376,18 @@ def main() -> int:
         action="store_true",
         help="Do not fail exit status on protected path hits (still recorded in report).",
     )
+    parser.add_argument("--job-type", help="Optional job track (feature|bugfix|refactor|quick); auto-detected from board.json.")
+    parser.add_argument(
+        "--runtime-cmd",
+        action="append",
+        default=[],
+        help="Additional runtime/UI verification command in name=command format (repeatable).",
+    )
+    parser.add_argument(
+        "--skip-tdd-check",
+        action="store_true",
+        help="Skip bugfix Red-to-Green TDD evidence enforcement.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -366,7 +395,9 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": f"Target directory not found: {target}"}), file=sys.stderr)
         return 1
 
-    wt_path = args.worktree_path or _resolve_worktree_from_board(target, args.job)
+    board_wt, board_type = _resolve_job_meta_from_board(target, args.job)
+    wt_path = args.worktree_path or board_wt
+    job_type = args.job_type or board_type or "feature"
     job_root = _resolve_job_root(target, wt_path)
     config = load_factory_config(target)
     git_info = detect_git_info(target)
@@ -387,6 +418,15 @@ def main() -> int:
         if k.strip() and v.strip():
             commands[k.strip().lower()] = v.strip()
 
+    runtime_cfg = dict(config.get("runtimeChecks", {}))
+    for item in args.runtime_cmd:
+        if "=" not in item:
+            print(json.dumps({"ok": False, "error": f"Invalid --runtime-cmd '{item}'; expected name=command"}), file=sys.stderr)
+            return 1
+        k, v = item.split("=", 1)
+        if k.strip() and v.strip():
+            runtime_cfg[k.strip().lower()] = v.strip()
+
     check_results = execute_checks(job_root, commands, timeout=args.timeout)
     secret_findings = scan_diff_for_secrets(job_root, base_branch, branch_ref)
     protected_hits = check_protected_paths(
@@ -400,6 +440,25 @@ def main() -> int:
         config=config,
         protected_hits=protected_hits,
     )
+    traceability = build_traceability_matrix(
+        job_root,
+        args.job,
+        base_branch,
+        branch_ref,
+    )
+    arch_rules = config.get("architectureRules", {})
+    arch_rules_active = bool(
+        arch_rules.get("forbiddenImports")
+        or arch_rules.get("forbiddenDependencies")
+        or arch_rules.get("maxNewDependencies") is not None
+    )
+    arch_violations = check_architecture_rules(job_root, base_branch, branch_ref, arch_rules)
+    ver_cfg = dict(config.get("verification", {}))
+    if args.skip_tdd_check:
+        ver_cfg["requireBugfixTddEvidence"] = False
+    diff_coverage = check_diff_coverage(job_root, base_branch, branch_ref, ver_cfg)
+    tdd_evidence = check_bugfix_tdd_evidence(job_root, args.job, job_type, base_branch, branch_ref, ver_cfg)
+    runtime_report = run_runtime_checks(job_root, args.job, runtime_cfg, timeout=args.timeout)
 
     checks_passed = all(c["passed"] for c in check_results)
     ok = (
@@ -407,11 +466,16 @@ def main() -> int:
         and len(secret_findings) == 0
         and (args.allow_protected or len(protected_hits) == 0)
         and not merge_check["hasConflict"]
+        and len(arch_violations) == 0
+        and diff_coverage["passed"]
+        and tdd_evidence["passed"]
+        and runtime_report["allPassed"]
     )
 
     report = {
         "ok": ok,
         "jobId": args.job,
+        "jobType": job_type,
         "branch": branch_ref,
         "baseBranch": base_branch,
         "commitSha": commit_sha or None,
@@ -421,6 +485,12 @@ def main() -> int:
         "protectedPathHits": protected_hits,
         "mergeCheck": merge_check,
         "blastRadius": blast_radius,
+        "traceability": traceability,
+        "architectureRulesActive": arch_rules_active,
+        "architectureViolations": arch_violations,
+        "diffCoverage": diff_coverage,
+        "tddEvidence": tdd_evidence,
+        "runtimeChecks": runtime_report,
     }
 
     job_dir = job_root / "factory" / "jobs" / args.job

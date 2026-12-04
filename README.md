@@ -53,9 +53,9 @@ Ad-hoc agent runs often skip design, edit directly on `main`, review their own d
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Skipped design & spec drift**          | Full features run **GitHub Spec Kit** (`Specify → Clarify → Plan → Tasks → Analyze`) in `specs/<job-id>/` before writing application code. Bugfixes require `rca.md` + a failing regression test first; refactors require characterization tests first.                                                  |
 | **Self-review & rubber-stamping**        | Dispatches **independent read-only reviewers** (`security`, `ux`, `ui`, `code`, plus auto-routed/plug-in `qa`, `perf`, `data`, `devops`) in parallel and blocks progression via `validate_round.py` unless every review is fresh, complete, and backed by evidence.                                      |
-| **Hidden blast radius & review fatigue** | `blast_radius.py` + `run_checks.py` score every diff (`0–100` → `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`) using **reverse-import fan-in**, public signature changes, test gaps, and domain surfaces — **auto-routing specialist reviewers** into `WAIT FOR ALL` and requiring human sign-off on `CRITICAL` risk. |
+| **Hidden blast radius & review fatigue** | `blast_radius.py` + `run_checks.py` score every diff (`0–100` → `LOW`/`MEDIUM`/`HIGH`/`CRITICAL`) using **reverse-import fan-in**, public signature changes, test gaps, and domain surfaces — **auto-routing specialist reviewers** into `WAIT FOR ALL`, requiring human sign-off on `CRITICAL` risk, and generating a **Spec-to-Code Traceability Matrix** (`FR-*`/`T00*` → exact files & proving tests) in `build.md`, `checks.md`, and `pr-body.md`. |
 | **Endless rework loops**                 | Caps rework at `maxRounds` (default **2**), resumes the **same builder** with full context, resolves reviewer conflicts by **`Constitution > Security > Spec > Code > UX > UI`**, and halts cleanly to `needs-human` if unresolved.                                                                      |
-| **Unverified "all tests pass" claims**   | Runs `run_checks.py` (tests, lint, typecheck, build, hardcoded-secret scan, protected paths, merge-conflict dry-run) and an independent read-only **Approver** before any merge or PR is allowed.                                                                                                        |
+| **Unverified "all tests pass" claims**   | Runs `run_checks.py` + `verify_rules.py` (tests, lint, typecheck, build, **diff-aware coverage**, **bugfix Red-to-Green TDD proof**, **architectural/dependency boundaries**, **live UI/API runtime smoke checks**, hardcoded-secret scan, protected paths, merge-conflict dry-run) and an independent read-only **Approver** before any merge or PR is allowed. |
 | **Dirty Git trees & lock-in**            | Isolates concurrent jobs with `git worktree`, never touches your uncommitted files, enforces atomic `board.json` writes via `board.py`, and works across 40+ coding agents on Linux, macOS, and Windows.                                                                                                 |
 
 ---
@@ -477,6 +477,22 @@ SpecForge works out of the box with zero configuration. To customize reviewer ro
     "customRoleTriggers": {
       "devops": ["infra/", "scripts/deploy*"]
     }
+  },
+  "verification": {
+    "minDiffCoverage": 80,
+    "coverageReportPath": "coverage/lcov.info",
+    "requireBugfixTddEvidence": true
+  },
+  "architectureRules": {
+    "forbiddenImports": [
+      { "from": "src/ui/", "disallow": ["src/db/", "sqlalchemy"], "reason": "UI layer must not access DB directly" }
+    ],
+    "forbiddenDependencies": ["moment"],
+    "maxNewDependencies": 3
+  },
+  "runtimeChecks": {
+    "smoke": "npx playwright test --grep @smoke",
+    "health": { "url": "http://127.0.0.1:3000/health", "expectStatus": 200, "expectBody": "ok" }
   }
 }
 ```
@@ -492,20 +508,24 @@ SpecForge works out of the box with zero configuration. To customize reviewer ro
 | `protectedPaths`     | `[]`                                                       | Paths/globs that trigger a guardrail alert when modified.                                                                                                                                       |
 | `profiles`           | Built-in track defaults                                    | Per-track overrides (`feature`, `bugfix`, `refactor`, `quick`) for `roles` and `maxRounds`.                                                                                                     |
 | `blastRadius`        | Enabled (`25/50/75`)                                       | Controls diff risk scoring (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspots, `autoRouteRoles` into `WAIT FOR ALL`, `escalateOnCritical` human gate, and `customRoleTriggers`. |
+| `verification`       | TDD on for `bugfix`                                        | Enforces diff-aware coverage (`minDiffCoverage` on LCOV/Cobertura XML) and bugfix Red-to-Green TDD proof in `build.md`.                                                                         |
+| `architectureRules`  | `{}`                                                       | Deterministic layer boundaries (`forbiddenImports`) and dependency governance (`forbiddenDependencies`, `maxNewDependencies`).                                                                  |
+| `runtimeChecks`      | `{}`                                                       | Live UI/API smoke commands (with console-error detection) or HTTP contract probes, plus `factory/jobs/<job-id>/evidence/` artifact indexing.                                                    |
 
 ---
 
 ## Under the Hood
 
-All state transitions, prerequisite checks, blast-radius impact analysis, verification runs, review barriers, dashboard serving, and integrity checks are enforced by **seven zero-dependency Python 3 scripts** in [`skills/specforge/scripts/`](skills/specforge/scripts/):
+All state transitions, prerequisite checks, blast-radius impact analysis, verification runs, review barriers, dashboard serving, and integrity checks are enforced by **eight zero-dependency Python 3 scripts** in [`skills/specforge/scripts/`](skills/specforge/scripts/):
 
-| Script                                                              | Responsibility                                                                                                                                                                                                                       |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`init_factory.py`](skills/specforge/scripts/init_factory.py)       | Non-destructive `factory/` bootstrapper, `--prereqs` checklist, Git/Spec Kit/stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer.                                                                         |
-| [`board.py`](skills/specforge/scripts/board.py)                     | Sole-writer CLI for `factory/board.json` (atomic UTF-8 no-BOM writes, state-machine guards, auto-routed role enforcement, `CRITICAL` risk gate, worktree resolution, backlog, PR tracking, cancellation, changelog, crash recovery). |
-| [`validate_round.py`](skills/specforge/scripts/validate_round.py)   | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier + `--validate-decision` with branch/worktree-aware `--check-freshness`.                                                                                                        |
-| [`blast_radius.py`](skills/specforge/scripts/blast_radius.py)       | Deterministic diff blast-radius risk scorer (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspot analyzer, public API signature change detector, test-gap checker, and specialist auto-role router.                     |
-| [`run_checks.py`](skills/specforge/scripts/run_checks.py)           | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius impact report, and `git merge-tree` conflict dry-run.                                     |
+| Script                                                              | Responsibility                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`init_factory.py`](skills/specforge/scripts/init_factory.py)       | Non-destructive `factory/` bootstrapper, `--prereqs` checklist, Git/Spec Kit/stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer.                                                                                               |
+| [`board.py`](skills/specforge/scripts/board.py)                     | Sole-writer CLI for `factory/board.json` (atomic UTF-8 no-BOM writes, state-machine guards, auto-routed role enforcement, `CRITICAL` risk gate, `generate-pr-body`, worktree resolution, backlog, PR tracking, cancellation, changelog, crash recovery).    |
+| [`validate_round.py`](skills/specforge/scripts/validate_round.py)   | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier + `--validate-decision` with branch/worktree-aware `--check-freshness`.                                                                                                                              |
+| [`blast_radius.py`](skills/specforge/scripts/blast_radius.py)       | Deterministic diff blast-radius risk scorer (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspot analyzer, public API signature change detector, specialist auto-role router, and Spec-to-Code Traceability Matrix builder.                   |
+| [`verify_rules.py`](skills/specforge/scripts/verify_rules.py)       | Deterministic diff-aware coverage checker (LCOV/Cobertura), bugfix Red-to-Green TDD verifier, architectural boundary & dependency rules checker, and live UI/API runtime smoke-check runner.                                                               |
+| [`run_checks.py`](skills/specforge/scripts/run_checks.py)           | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius & traceability report, architecture/coverage/TDD/runtime verifier, and `git merge-tree` conflict dry-run.       |
 | [`serve_dashboard.py`](skills/specforge/scripts/serve_dashboard.py) | Localhost-only HTTP server with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`.                                                                                                                         |
 | [`check_integrity.py`](skills/specforge/scripts/check_integrity.py) | Verifies template sync, Python script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, and `node --check` on dashboard JS.                                                                                       |
 
@@ -525,6 +545,7 @@ python3 skills/specforge/scripts/board.py start-round      --target . --job "<jo
 python3 skills/specforge/scripts/board.py record-round     --target . --job "<job-id>" --round <N> [--check-freshness]
 python3 skills/specforge/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
 python3 skills/specforge/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
+python3 skills/specforge/scripts/board.py generate-pr-body --target . --job "<job-id>" [--base-branch "<branch>"] [--output "<path>"]
 python3 skills/specforge/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
 python3 skills/specforge/scripts/board.py complete-backlog --target . --job "<job-id>"
 python3 skills/specforge/scripts/board.py cancel-job       --target . --job "<job-id>" [--reason "<reason>"]
@@ -636,7 +657,7 @@ specforge/
 │   └── specforge/                   # Canonical Open Agent Skill (/specforge)
 │       ├── SKILL.md                 # Cross-agent full-SDLC orchestrator + Agent Runtime Adapter
 │       ├── references/              # board-schema.md + 12 portable role playbooks
-│       ├── scripts/                 # 7 zero-dependency Python 3 stdlib scripts
+│       ├── scripts/                 # 8 zero-dependency Python 3 stdlib scripts
 │       └── assets/                  # Portable templates: dashboard.html, board.json, backlog.md, lessons.md, constitution.md, README.md
 ├── tests/                           # Zero-dep Python unittest suite
 ├── .github/workflows/ci.yml         # Cross-OS GitHub Actions CI (Ubuntu + Windows)

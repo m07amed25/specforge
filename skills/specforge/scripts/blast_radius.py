@@ -729,6 +729,289 @@ def render_blast_radius_markdown(blast: dict) -> list[str]:
     return lines
 
 
+# --- Spec-to-Code Traceability Matrix ---
+
+SPEC_REQ_RE = re.compile(
+    r"^\s*(?:[-*]|\d+\.)?\s*\*{0,2}\[?((?:FR|NFR|AC|REQ|US|SC)[-_]?\d{1,4})\]?\*{0,2}\s*[:\-–—]\s*(.+)$",
+    re.IGNORECASE,
+)
+
+TASK_LINE_RE = re.compile(
+    r"^\s*[-*]\s+\[([ xX])\]\s+\*{0,2}(T\d{2,4})\*{0,2}\b\s*(.*)$"
+)
+
+TEST_NAME_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\("),
+    re.compile(r"""^\s*(?:it|test)\s*\(\s*["'`]([^"'`]{3,80})["'`]"""),
+    re.compile(r"^\s*func\s+(Test[A-Za-z0-9_]+)\s*\("),
+    re.compile(r"^\s*(?:async\s+)?fn\s+(test_[A-Za-z0-9_]+)\s*\("),
+]
+
+INLINE_PATH_RE = re.compile(r"`([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+)`")
+
+
+def _extract_diff_test_names(repo_dir: Path, base_branch: str, branch_ref: str, test_files: list[str]) -> dict[str, list[str]]:
+    """Extract test names defined in modified/added test files."""
+    by_file: dict[str, list[str]] = {}
+    for rel in test_files:
+        full = repo_dir / rel
+        if not full.is_file():
+            continue
+        try:
+            text = full.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        names: list[str] = []
+        for line in text.splitlines():
+            for pat in TEST_NAME_PATTERNS:
+                m = pat.search(line)
+                if m:
+                    name = m.group(1).strip()
+                    if name not in names:
+                        names.append(name)
+                    break
+        if names:
+            by_file[rel] = names[:20]
+    return by_file
+
+
+def _parse_builder_traceability_table(build_md_path: Path) -> dict[str, dict]:
+    """Parse an optional `## Spec-to-Code Traceability Matrix` markdown table from build.md."""
+    if not build_md_path.is_file():
+        return {}
+    try:
+        text = build_md_path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return {}
+
+    lines = text.splitlines()
+    in_section = False
+    headers: list[str] = []
+    rows: dict[str, dict] = {}
+
+    for line in lines:
+        stripped = line.strip()
+        if re.match(r"^#{1,3}\s+.*traceability", stripped, re.IGNORECASE):
+            in_section = True
+            headers = []
+            continue
+        if in_section and re.match(r"^#{1,3}\s+", stripped):
+            break
+        if not in_section or "|" not in stripped:
+            continue
+
+        cells = [c.strip() for c in stripped.strip("|").split("|")]
+        if not cells:
+            continue
+        if all(re.match(r"^:?-{2,}:?$", c) for c in cells if c):
+            continue
+        if not headers:
+            headers = [c.lower() for c in cells]
+            continue
+
+        if len(cells) < 2:
+            continue
+        raw_id = re.sub(r"[`*_\[\]]", "", cells[0]).strip().upper()
+        if not raw_id:
+            continue
+
+        row_map = {headers[i]: cells[i] for i in range(min(len(headers), len(cells)))}
+        files_cell = ""
+        tests_cell = ""
+        desc_cell = ""
+        for k, v in row_map.items():
+            if "file" in k or "code" in k or "impl" in k:
+                files_cell = v
+            elif "test" in k or "proof" in k or "verif" in k:
+                tests_cell = v
+            elif "desc" in k or "req" in k or "crit" in k or "task" in k:
+                if k != headers[0]:
+                    desc_cell = v
+
+        files = [re.sub(r"[`*]", "", f).strip().replace("\\", "/") for f in re.split(r"[,;]+", files_cell) if f.strip() and f.strip() not in ("-", "—", "N/A")]
+        tests = [re.sub(r"[`*]", "", t).strip() for t in re.split(r"[,;]+", tests_cell) if t.strip() and t.strip() not in ("-", "—", "N/A")]
+        rows[raw_id] = {
+            "files": files,
+            "tests": tests,
+            "description": re.sub(r"\s+", " ", desc_cell).strip(),
+        }
+
+    return rows
+
+
+def build_traceability_matrix(
+    repo_dir: Path,
+    job_id: str,
+    base_branch: str,
+    branch_ref: str,
+    spec_dir_rel: str | None = None,
+) -> dict:
+    """Build a deterministic Spec-to-Code Traceability Matrix from spec.md, tasks.md, build.md, and git diff."""
+    spec_dir = repo_dir / (spec_dir_rel or f"specs/{job_id}")
+    build_md = repo_dir / "factory" / "jobs" / job_id / "build.md"
+
+    diff_files = _collect_diff_stats(repo_dir, base_branch, branch_ref)
+    changed_paths = [f["path"] for f in diff_files]
+    changed_set = set(changed_paths)
+    source_paths = [f["path"] for f in diff_files if not f["isTest"]]
+    test_paths = [f["path"] for f in diff_files if f["isTest"]]
+    diff_test_map = _extract_diff_test_names(repo_dir, base_branch, branch_ref, test_paths)
+    all_test_names = [name for names in diff_test_map.values() for name in names]
+
+    builder_rows = _parse_builder_traceability_table(build_md)
+
+    items: list[dict] = []
+    seen_ids: set[str] = set()
+
+    # 1. Requirements from specs/<job-id>/spec.md
+    spec_file = spec_dir / "spec.md"
+    if spec_file.is_file():
+        try:
+            for line in spec_file.read_text(encoding="utf-8-sig").splitlines():
+                m = SPEC_REQ_RE.match(line)
+                if not m:
+                    continue
+                req_id = m.group(1).upper()
+                if req_id in seen_ids:
+                    continue
+                seen_ids.add(req_id)
+                desc = re.sub(r"\s+", " ", m.group(2)).strip()[:120]
+                b = builder_rows.get(req_id, {})
+                claimed_files = b.get("files", [])
+                claimed_tests = b.get("tests", [])
+                verified_files = [f for f in claimed_files if f in changed_set] or claimed_files
+                items.append(
+                    {
+                        "id": req_id,
+                        "kind": "requirement",
+                        "status": "mapped" if (verified_files or claimed_tests) else "unmapped",
+                        "description": desc,
+                        "files": verified_files,
+                        "tests": claimed_tests,
+                        "verified": bool(any(f in changed_set for f in claimed_files) or claimed_tests),
+                    }
+                )
+        except OSError:
+            pass
+
+    # 2. Tasks from specs/<job-id>/tasks.md
+    tasks_file = spec_dir / "tasks.md"
+    if tasks_file.is_file():
+        try:
+            for line in tasks_file.read_text(encoding="utf-8-sig").splitlines():
+                m = TASK_LINE_RE.match(line)
+                if not m:
+                    continue
+                done = m.group(1).lower() == "x"
+                task_id = m.group(2).upper()
+                if task_id in seen_ids:
+                    continue
+                seen_ids.add(task_id)
+                desc = re.sub(r"\s+", " ", m.group(3)).strip()[:120]
+                b = builder_rows.get(task_id, {})
+                inline_files = [p.replace("\\", "/") for p in INLINE_PATH_RE.findall(m.group(3))]
+                claimed_files = b.get("files") or [p for p in inline_files if p in changed_set]
+                claimed_tests = b.get("tests", [])
+                if not claimed_tests:
+                    # Match test files mentioned inline in the task
+                    claimed_tests = [p for p in inline_files if _is_test_path(p) and p in changed_set]
+                items.append(
+                    {
+                        "id": task_id,
+                        "kind": "task",
+                        "status": "done" if done else "open",
+                        "description": desc,
+                        "files": claimed_files,
+                        "tests": claimed_tests,
+                        "verified": bool(claimed_files or claimed_tests),
+                    }
+                )
+        except OSError:
+            pass
+
+    # 3. Any additional IDs mapped only in build.md's traceability table (e.g., bugfix/refactor/quick tracks)
+    for row_id, b in builder_rows.items():
+        if row_id in seen_ids:
+            continue
+        seen_ids.add(row_id)
+        items.append(
+            {
+                "id": row_id,
+                "kind": "requirement" if not row_id.startswith("T") else "task",
+                "status": "mapped",
+                "description": b.get("description", ""),
+                "files": b.get("files", []),
+                "tests": b.get("tests", []),
+                "verified": bool(any(f in changed_set for f in b.get("files", [])) or b.get("tests")),
+            }
+        )
+
+    total = len(items)
+    mapped = sum(1 for it in items if it["files"] or it["tests"])
+    unmapped_ids = [it["id"] for it in items if not (it["files"] or it["tests"])]
+    coverage_pct = round((mapped / total) * 100) if total > 0 else (100 if (source_paths and test_paths) else 0)
+
+    return {
+        "hasArtifacts": total > 0 or bool(builder_rows),
+        "builderTableFound": bool(builder_rows),
+        "items": items[:40],
+        "summary": {
+            "totalItems": total,
+            "mappedItems": mapped,
+            "unmappedIds": unmapped_ids[:20],
+            "coveragePct": coverage_pct,
+            "sourceFilesInDiff": len(source_paths),
+            "testFilesInDiff": len(test_paths),
+            "testNamesInDiff": all_test_names[:25],
+        },
+    }
+
+
+def render_traceability_markdown(trace: dict) -> list[str]:
+    """Render the Spec-to-Code Traceability Matrix as Markdown lines."""
+    if not trace:
+        return []
+    items = trace.get("items", [])
+    s = trace.get("summary", {})
+
+    lines = ["", "## Spec-to-Code Traceability Matrix", ""]
+    if not items:
+        if s.get("testNamesInDiff"):
+            tests_str = ", ".join(f"`{t}`" for t in s["testNamesInDiff"][:8])
+            lines.append(
+                f"_No `specs/<job-id>/spec.md` requirements or `tasks.md` items found; "
+                f"diff includes `{s.get('sourceFilesInDiff', 0)}` source file(s) and tests: {tests_str}._"
+            )
+        else:
+            lines.append("_No spec requirements, task IDs, or builder traceability table found._")
+        return lines
+
+    lines.append(
+        f"- **Traceability Coverage**: **`{s.get('coveragePct', 0)}%`** "
+        f"(`{s.get('mappedItems', 0)}/{s.get('totalItems', 0)}` items mapped to code/tests)"
+    )
+    unmapped = s.get("unmappedIds", [])
+    if unmapped:
+        lines.append("- **Unmapped IDs**: " + ", ".join(f"`{u}`" for u in unmapped))
+
+    lines.extend(
+        [
+            "",
+            "| ID | Status | Description | Modified Files | Proving Tests |",
+            "|---|---|---|---|---|",
+        ]
+    )
+    for it in items:
+        st = it.get("status", "open")
+        badge = "Done" if st == "done" else ("Mapped" if st == "mapped" else ("Unmapped" if st == "unmapped" else "Open"))
+        files_col = ", ".join(f"`{f}`" for f in it.get("files", [])[:4]) or "—"
+        tests_col = ", ".join(f"`{t}`" for t in it.get("tests", [])[:4]) or "—"
+        desc = str(it.get("description", "")).replace("|", "\\|")
+        lines.append(f"| `{it['id']}` | {badge} | {desc} | {files_col} | {tests_col} |")
+
+    return lines
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Analyze git diff blast-radius risk and auto-routed reviewer roles.")
     parser.add_argument("--target", default=".", help="Repository root.")

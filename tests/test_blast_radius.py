@@ -240,6 +240,113 @@ class TestBlastRadiusAndAutoRouting(unittest.TestCase):
             )
             self.assertEqual(tr_override.returncode, 0, tr_override.stderr)
 
+    def test_traceability_matrix_and_generate_pr_body(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo(root)
+
+            run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "create-job",
+                    "--target",
+                    str(root),
+                    "--id",
+                    "004-trace",
+                    "--title",
+                    "Add API rate limiting",
+                    "--type",
+                    "feature",
+                    "--issue",
+                    "#42",
+                    "--delivery-mode",
+                    "pr",
+                ],
+                root,
+            )
+            run_cmd(["git", "checkout", "-b", "factory/004-trace"], root)
+
+            # Create spec.md, tasks.md, request.md, build.md with traceability matrix, source & test files
+            spec_dir = root / "specs" / "004-trace"
+            spec_dir.mkdir(parents=True, exist_ok=True)
+            (spec_dir / "spec.md").write_text(
+                "# Spec\n\n"
+                "- **FR-01**: Enforce sliding-window rate limits per API key.\n"
+                "- **FR-02**: Return HTTP 429 with Retry-After header when exceeded.\n",
+                encoding="utf-8",
+            )
+            (spec_dir / "tasks.md").write_text(
+                "- [X] T001 Implement rate limiter in `src/rate_limit.py`\n"
+                "- [ ] T002 Add metrics dashboard chart\n",
+                encoding="utf-8",
+            )
+
+            job_dir = root / "factory" / "jobs" / "004-trace"
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "request.md").write_text("# Request\n\nAdd sliding-window rate limiting for API routes.\n", encoding="utf-8")
+            (job_dir / "build.md").write_text(
+                "# Build Report\n\n"
+                "## Spec-to-Code Traceability Matrix\n\n"
+                "| ID | Description | Modified Files | Proving Tests |\n"
+                "|---|---|---|---|\n"
+                "| `FR-01` | Sliding-window rate limit | `src/rate_limit.py` | `test_rate_limit_window` |\n"
+                "| `FR-02` | Return HTTP 429 | `src/rate_limit.py` | `test_rate_limit_429` |\n"
+                "| `T001` | Implement limiter | `src/rate_limit.py` | `test_rate_limit_window` |\n",
+                encoding="utf-8",
+            )
+
+            (root / "src" / "rate_limit.py").write_text(
+                "def check_rate_limit(key: str) -> bool:\n    return True\n",
+                encoding="utf-8",
+            )
+            (root / "tests").mkdir(exist_ok=True)
+            (root / "tests" / "test_rate_limit.py").write_text(
+                "def test_rate_limit_window():\n    assert True\n\n"
+                "def test_rate_limit_429():\n    assert True\n",
+                encoding="utf-8",
+            )
+            run_cmd(["git", "add", "."], root)
+            run_cmd(["git", "commit", "-m", "implement rate limiting with tests"], root)
+
+            chk = run_cmd(
+                [sys.executable, str(RUN_CHECKS_SCRIPT), "--target", str(root), "--job", "004-trace"],
+                root,
+            )
+            self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+            report = json.loads(chk.stdout)
+            trace = report["traceability"]
+            self.assertTrue(trace["hasArtifacts"])
+            self.assertTrue(trace["builderTableFound"])
+            self.assertEqual(trace["summary"]["totalItems"], 4)
+            self.assertEqual(trace["summary"]["mappedItems"], 3)
+            self.assertEqual(trace["summary"]["unmappedIds"], ["T002"])
+            self.assertEqual(trace["summary"]["coveragePct"], 75)
+            self.assertIn("test_rate_limit_window", trace["summary"]["testNamesInDiff"])
+
+            checks_md = (job_dir / "checks.md").read_text(encoding="utf-8")
+            self.assertIn("## Spec-to-Code Traceability Matrix", checks_md)
+            self.assertIn("`FR-01`", checks_md)
+            self.assertIn("`test_rate_limit_window`", checks_md)
+
+            pr_proc = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "generate-pr-body", "--target", str(root), "--job", "004-trace"],
+                root,
+            )
+            self.assertEqual(pr_proc.returncode, 0, pr_proc.stdout + pr_proc.stderr)
+            pr_meta = json.loads(pr_proc.stdout)
+            self.assertTrue(pr_meta["ok"])
+            self.assertEqual(pr_meta["traceabilityCoveragePct"], 75)
+
+            pr_body = (job_dir / "pr-body.md").read_text(encoding="utf-8")
+            self.assertIn("Closes #42", pr_body)
+            self.assertIn("## Blast-Radius Impact & Auto-Role Routing", pr_body)
+            self.assertIn("## Spec-to-Code Traceability Matrix", pr_body)
+            self.assertIn("## Verification & Guardrails", pr_body)
+            self.assertIn("## Rollback Plan", pr_body)
+            self.assertIn("`FR-01`", pr_body)
+            self.assertIn("`src/rate_limit.py`", pr_body)
+
 
 if __name__ == "__main__":
     unittest.main()

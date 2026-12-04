@@ -109,6 +109,23 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
     "customRoleTriggers": {
       "devops": ["infra/", "scripts/deploy*"]
     }
+  },
+  "verification": {
+    "minDiffCoverage": 80,
+    "coverageReportPath": "coverage/lcov.info",
+    "requireCoverageReport": false,
+    "requireBugfixTddEvidence": true
+  },
+  "architectureRules": {
+    "forbiddenImports": [
+      { "from": "src/ui/", "disallow": ["src/db/", "sqlalchemy"], "reason": "UI layer must not access DB directly" }
+    ],
+    "forbiddenDependencies": ["moment"],
+    "maxNewDependencies": 3
+  },
+  "runtimeChecks": {
+    "smoke": "npx playwright test --grep @smoke",
+    "health": { "url": "http://127.0.0.1:3000/health", "expectStatus": 200, "expectBody": "ok" }
   }
 }
 ```
@@ -122,6 +139,9 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 - `protectedPaths`: Directory prefixes (ending with `/`) or glob patterns that trigger a guardrail escalation when modified.
 - `profiles`: Per-track overrides (`feature`, `bugfix`, `refactor`, `quick`) for `roles` and `maxRounds`.
 - `blastRadius`: Controls deterministic diff impact scoring (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in analysis, public signature change detection, automatic specialist role routing (`autoRouteRoles`) into the `WAIT FOR ALL` barrier (`effectiveRoles` + `autoRoutedRoles` on the job), and mandatory human approval on `CRITICAL` risk (`escalateOnCritical`). Optional `customRoleTriggers` maps role keys to glob/prefix patterns.
+- `verification`: Configures diff-aware coverage thresholds (`minDiffCoverage`, `coverageReportPath`, `requireCoverageReport` supporting LCOV `lcov.info` & Cobertura `coverage.xml`) and `requireBugfixTddEvidence` (verifies regression test changes + `## Red-to-Green TDD Evidence` in `build.md` for `bugfix` tracks).
+- `architectureRules`: Deterministic layer/dependency guardrails enforced by `run_checks.py` (`forbiddenImports`, `forbiddenDependencies`, `maxNewDependencies`).
+- `runtimeChecks`: Optional command-based (Playwright/smoke tests with console-error detection) or HTTP contract probes (`url`, `expectStatus`, `expectBody`) run by `run_checks.py` alongside `factory/jobs/<job-id>/evidence/` artifact inventorying.
 
 ## Valid Enum Values
 

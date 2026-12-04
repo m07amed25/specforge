@@ -127,10 +127,25 @@ Only the **orchestrator** may mutate `factory/board.json` (via `scripts/board.py
     "customRoleTriggers": {
       "devops": ["infra/", "scripts/deploy*"]
     }
+  },
+  "verification": {
+    "minDiffCoverage": 80,
+    "coverageReportPath": "coverage/lcov.info",
+    "requireBugfixTddEvidence": true
+  },
+  "architectureRules": {
+    "forbiddenImports": [
+      { "from": "src/ui/", "disallow": ["src/db/"], "reason": "UI must not import DB layer" }
+    ],
+    "forbiddenDependencies": ["moment"],
+    "maxNewDependencies": 3
+  },
+  "runtimeChecks": {
+    "smoke": "npx playwright test --grep @smoke"
   }
 }
 ```
 
-- Set `"deliveryMode": "pr"` on repositories with protected `main` branches to push `factory/<job-id>`, generate `pr-body.md`, and open a Pull Request instead of local merging.
+- Set `"deliveryMode": "pr"` on repositories with protected `main` branches to push `factory/<job-id>`, auto-generate `pr-body.md` via `board.py generate-pr-body` (including Blast-Radius Impact, **Spec-to-Code Traceability Matrix**, checks, review verdicts, and rollback plan), and open a Pull Request instead of local merging.
 - Add plug-in specialists (`"qa"`, `"perf"`, `"data"`, `"devops"`) to `"roles"` or per-track `"profiles"` with zero code edits — or let `blastRadius.autoRouteRoles` automatically add them to `WAIT FOR ALL` when diffs touch migrations, CI/Docker, auth/dependencies, UI/UX, high-fan-in hubs, or leave source edits untested.
-- Any failing check, leaked secret, unapproved protected-path edit, merge-conflict dry-run, or `CRITICAL` blast-radius risk score detected by `scripts/run_checks.py` programmatically blocks `approving -> merging|pr-open` in `scripts/board.py` (unless explicitly overridden via `/specforge approve <job-id>`).
+- Any failing check, diff-coverage drop, missing bugfix Red-to-Green TDD proof, architectural/dependency violation, failing live runtime/UI smoke check, leaked secret, unapproved protected-path edit, merge-conflict dry-run, or `CRITICAL` blast-radius risk score detected by `scripts/run_checks.py` programmatically blocks `approving -> merging|pr-open` in `scripts/board.py` (unless explicitly overridden via `/specforge approve <job-id>`).

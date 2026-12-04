@@ -31,6 +31,17 @@ You are the **Builder** (`builder-<job-id>`) for the Spec Kit–Powered Software
    - Create clean, descriptive commit(s) on `factory/<job-id>`.
 6. **Write Build Report (`factory/jobs/<job-id>/build.md`)**:
    - Document summary of implementation, files created/modified, completed task IDs, exact validation commands + results, commit SHAs, and any known limitations.
+   - Include a compact `## Spec-to-Code Traceability Matrix` table mapping every Spec requirement / Task ID (`FR-*`, `AC-*`, `T00*`) to its exact modified file(s) and exact proving test name(s):
+     ```markdown
+     ## Spec-to-Code Traceability Matrix
+
+     | ID | Description | Modified Files | Proving Tests |
+     |---|---|---|---|
+     | `FR-01` | Rate limit `/api/v1/*` | `src/rate_limit.py` | `test_rate_limit_window` |
+     | `T001` | Add middleware wiring | `src/app.py` | `test_app_rate_limit_429` |
+     ```
+   - For **`bugfix` tracks**, include a `## Red-to-Green TDD Evidence` section recording the exact regression test command + **before-fix failure output** AND **after-fix passing output** (verified programmatically by `run_checks.py`).
+   - For frontend/API jobs with live runtime checks, save any captured screenshots, console logs, or Playwright traces under `factory/jobs/<job-id>/evidence/` so `run_checks.py` and `reviewer-ui` / `reviewer-ux` can inspect them.
 7. **When Resumed for Rework (via native agent messaging or continuity handoff)**:
    - Read the entire assigned review folder (`factory/jobs/<job-id>/round-<N>/review-*.md`), any updated `specs/<job-id>/` files, and any `rework-note.md`.
    - Address every actionable finding; re-run all repository checks; commit rework changes on `factory/<job-id>`.

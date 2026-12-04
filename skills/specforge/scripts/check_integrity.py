@@ -48,6 +48,7 @@ REQUIRED_SCRIPTS = [
     "board.py",
     "validate_round.py",
     "blast_radius.py",
+    "verify_rules.py",
     "run_checks.py",
     "serve_dashboard.py",
     "check_integrity.py",

@@ -21,6 +21,7 @@ Read from the paths explicitly provided by the orchestrator:
 - `.specify/memory/constitution.md`
 - `specs/<job-id>/spec.md`, `plan.md`, `tasks.md`
 - `factory/jobs/<job-id>/build.md`
+- `factory/jobs/<job-id>/checks.md` (especially `## Live UI & Runtime Verification` and any attached screenshots/logs in `factory/jobs/<job-id>/evidence/`)
 - Relevant UI, HTML, CSS, component, and template files
 - Read-only Git diff (`git diff <default-branch>...HEAD`)
 

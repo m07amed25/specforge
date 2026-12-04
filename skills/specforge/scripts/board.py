@@ -23,6 +23,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from blast_radius import (  # noqa: E402
+    analyze_blast_radius,
+    build_traceability_matrix,
+    render_blast_radius_markdown,
+    render_traceability_markdown,
+)
 from init_factory import (  # noqa: E402
     detect_git_info,
     load_factory_config,
@@ -909,6 +915,109 @@ def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None, 
     return {"detectedCheckpoint": "initialized", "recommendedNextStage": "specifying"}
 
 
+def cmd_generate_pr_body(args: argparse.Namespace) -> int:
+    target = Path(args.target).resolve()
+    _, board = load_board(target)
+    job = find_job(board, args.job)
+    config = load_factory_config(target)
+    job_root = resolve_job_root(target, job)
+    base_branch = args.base_branch or detect_git_info(target).get("defaultBranch") or "main"
+    branch = job.get("branch", f"factory/{args.job}")
+    spec_dir = job.get("specDir", f"specs/{args.job}")
+
+    checks_info = _load_checks_report(target, job)
+    checks_data = checks_info["data"] if checks_info else {}
+    blast = checks_data.get("blastRadius") if isinstance(checks_data, dict) else None
+    if not isinstance(blast, dict):
+        blast = analyze_blast_radius(job_root, base_branch, branch, config=config)
+
+    trace = checks_data.get("traceability") if isinstance(checks_data, dict) else None
+    if not isinstance(trace, dict):
+        trace = build_traceability_matrix(job_root, args.job, base_branch, branch, spec_dir_rel=spec_dir)
+
+    lines = [
+        f"# {job.get('title', args.job)}",
+        "",
+        f"- **Job ID**: `{job['id']}`",
+        f"- **Track**: `{job.get('jobType', 'feature')}`",
+        f"- **Branch**: `{branch}` -> `{base_branch}`",
+    ]
+    if job.get("issueRef"):
+        lines.append(f"- **Issue**: Closes {job['issueRef']}")
+
+    # Include concise request / RCA context if available
+    req_file = job_root / "factory" / "jobs" / args.job / "request.md"
+    if not req_file.is_file() and job_root != target:
+        req_file = target / "factory" / "jobs" / args.job / "request.md"
+    if req_file.is_file():
+        req_lines = [ln.strip() for ln in req_file.read_text(encoding="utf-8-sig").splitlines() if ln.strip() and not ln.startswith("#")]
+        if req_lines:
+            lines.extend(["", "## Summary", "", req_lines[0][:300]])
+
+    # Blast-Radius Impact & Auto-Role Routing
+    lines.extend(render_blast_radius_markdown(blast))
+
+    # Spec-to-Code Traceability Matrix
+    lines.extend(render_traceability_markdown(trace))
+
+    # Programmatic Checks & Guardrails
+    lines.extend(["", "## Verification & Guardrails", ""])
+    if isinstance(checks_data, dict) and checks_data:
+        verdict = "PASS" if checks_data.get("ok") else "FAIL"
+        lines.append(f"- **Overall Checks**: **`{verdict}`**")
+        for c in checks_data.get("checks", []):
+            st = "PASS" if c.get("passed") else "FAIL"
+            lines.append(f"  - `{c.get('name')}`: **{st}** (`{c.get('durationMs', 0)}ms`) — `{c.get('command')}`")
+        sec_n = len(checks_data.get("secretFindings", []))
+        prot_n = len(checks_data.get("protectedPathHits", []))
+        mc = checks_data.get("mergeCheck", {})
+        lines.append(f"- **Secrets Scan**: {'PASS (0 findings)' if sec_n == 0 else f'FAIL ({sec_n} finding(s))'}")
+        lines.append(f"- **Protected Paths**: {'PASS' if prot_n == 0 else f'ESCALATE ({prot_n} path(s))'}")
+        lines.append(f"- **Merge Dry-Run**: {'CONFLICT' if mc.get('hasConflict') else 'PASS'}")
+    else:
+        lines.append("_No `checks.json` recorded yet._")
+
+    # Parallel Review Verdicts
+    reviews = job.get("reviews") or {}
+    auto_set = set(job.get("autoRoutedRoles") or [])
+    if reviews:
+        lines.extend(["", f"## Parallel Review Verdicts (Round {job.get('round', 0)})", ""])
+        lines.append("| Role | Source | Verdict |")
+        lines.append("|---|---|---|")
+        for role, verdict in reviews.items():
+            src = "auto-routed" if role in auto_set else "profile"
+            lines.append(f"| `{role}` | {src} | **{verdict}** |")
+
+    # Rollback Notes
+    lines.extend(["", "## Rollback Plan", ""])
+    lines.append(f"- Revert merge commit cleanly: `git revert -m 1 <merge-commit-sha>`")
+    if "data" in (blast.get("autoRoutedRoles") or []):
+        lines.append("- **Data / Schema Warning**: This PR modifies database/migration files — verify down-migration or expand-contract rollback steps before reverting.")
+
+    content = "\n".join(lines).strip() + "\n"
+    out_path = Path(args.output) if args.output else (job_root / "factory" / "jobs" / args.job / "pr-body.md")
+    if not out_path.is_absolute():
+        out_path = (target / out_path).resolve()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.replace(tmp, out_path)
+
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "path": str(out_path),
+                "riskTier": blast.get("tier", "LOW"),
+                "riskScore": blast.get("score", 0),
+                "traceabilityCoveragePct": trace.get("summary", {}).get("coveragePct", 0),
+            },
+            indent=2,
+        )
+    )
+    return 0
+
+
 def cmd_recover(args: argparse.Namespace) -> int:
     target = Path(args.target).resolve()
     _, board = load_board(target)
@@ -1014,6 +1123,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.add_argument("--url", required=True)
     p_pr.add_argument("--status", default="open", choices=sorted(VALID_PR_STATUSES))
     p_pr.set_defaults(func=cmd_record_pr)
+
+    p_pr_body = sub.add_parser("generate-pr-body", help="Generate pr-body.md with Blast-Radius Impact & Spec-to-Code Traceability Matrix.")
+    p_pr_body.add_argument("--target", default=".")
+    p_pr_body.add_argument("--job", required=True)
+    p_pr_body.add_argument("--base-branch")
+    p_pr_body.add_argument("--output", help="Optional custom output path (default: factory/jobs/<job-id>/pr-body.md).")
+    p_pr_body.set_defaults(func=cmd_generate_pr_body)
 
     p_cl = sub.add_parser("changelog", help="Generate Markdown release notes from merged jobs.")
     p_cl.add_argument("--target", default=".")
