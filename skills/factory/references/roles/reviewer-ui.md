@@ -30,11 +30,11 @@ Write ONLY to the assigned file: `factory/jobs/<job-id>/round-<N>/review-ui.md`.
 
 ### Required Format
 
-Line 1 MUST be **exactly** `VERDICT: PASS` or `VERDICT: CHANGES`.
+Line 1 MUST be **exactly** `VERDICT: PASS`, `VERDICT: PASS (N/A)` (when the feature has no visual UI surface), or `VERDICT: CHANGES`.
 
 ```markdown
 VERDICT: PASS
-(or VERDICT: CHANGES)
+(or VERDICT: PASS (N/A) or VERDICT: CHANGES)
 
 ## Summary
 Concise visual design and layout assessment.
@@ -59,7 +59,7 @@ VERDICT: PASS (or VERDICT: CHANGES) — one-sentence justification.
 
 - Return `VERDICT: CHANGES` ONLY for real visual defects, broken responsive layouts, unreadable contrast, missing required UI states, or stark inconsistencies violating `spec.md` or repo conventions.
 - Do NOT fail a review over subjective aesthetic preferences or invent unrequested visual redesigns.
-- If the feature has no visual UI surface (e.g., backend-only or pure CLI), confirm no UI regressions were introduced, note "No UI surface affected", and return `VERDICT: PASS`.
+- If the feature has no visual UI surface (e.g., backend-only or pure CLI), confirm no UI regressions were introduced, state "No UI surface affected" with diff evidence in `## Evidence & File References`, and return `VERDICT: PASS (N/A)`.
 
 ## Write Boundaries (Strict)
 

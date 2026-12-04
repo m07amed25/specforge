@@ -11,6 +11,7 @@
       --surface: #ffffff;
       --surface-subtle: #f3f5f8;
       --surface-hover: #f9fafc;
+      --surface-nav: #fbfcfe;
       --border: #e5e8ef;
       --border-strong: #d2d8e4;
       --text: #111827;
@@ -20,6 +21,7 @@
       --accent: #2563eb;
       --accent-soft: #eff6ff;
       --accent-border: #bfdbfe;
+      --ember: #ea580c;
 
       --pass-text: #065f46;
       --pass-bg: #ecfdf5;
@@ -41,6 +43,9 @@
       --pending-border: #e5e7eb;
       --pending-dot: #9ca3af;
 
+      --filter-active-bg: #111827;
+      --filter-active-text: #ffffff;
+
       --radius-sm: 6px;
       --radius-md: 10px;
       --radius-lg: 14px;
@@ -50,6 +55,51 @@
 
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-subtle: #1e293b;
+      --surface-hover: #172033;
+      --surface-nav: #0f172a;
+      --border: #263248;
+      --border-strong: #374763;
+      --text: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+
+      --accent: #60a5fa;
+      --accent-soft: rgba(59, 130, 246, 0.15);
+      --accent-border: rgba(96, 165, 250, 0.35);
+      --ember: #f97316;
+
+      --pass-text: #6ee7b7;
+      --pass-bg: rgba(16, 185, 129, 0.14);
+      --pass-border: rgba(16, 185, 129, 0.35);
+      --pass-dot: #10b981;
+
+      --changes-text: #fcd34d;
+      --changes-bg: rgba(245, 158, 11, 0.15);
+      --changes-border: rgba(245, 158, 11, 0.35);
+      --changes-dot: #f59e0b;
+
+      --danger-text: #fca5a5;
+      --danger-bg: rgba(239, 68, 68, 0.16);
+      --danger-border: rgba(239, 68, 68, 0.38);
+      --danger-dot: #ef4444;
+
+      --pending-text: #cbd5e1;
+      --pending-bg: rgba(148, 163, 184, 0.12);
+      --pending-border: rgba(148, 163, 184, 0.28);
+      --pending-dot: #64748b;
+
+      --filter-active-bg: #f97316;
+      --filter-active-text: #ffffff;
+
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.65);
     }
 
     *, *::before, *::after { box-sizing: border-box; }
@@ -70,7 +120,6 @@
       font-size: inherit;
     }
 
-    /* Layout */
     .shell {
       max-width: 1280px;
       margin: 0 auto;
@@ -100,12 +149,10 @@
       height: 36px;
       border-radius: 9px;
       background: #111827;
+      border: 1px solid var(--border);
       color: #ffffff;
       display: grid;
       place-items: center;
-      font-weight: 700;
-      font-size: 14px;
-      letter-spacing: -0.02em;
       box-shadow: var(--shadow-sm);
       flex-shrink: 0;
     }
@@ -128,7 +175,7 @@
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
 
     .sync-pill {
@@ -172,6 +219,11 @@
 
     .btn:hover { background: var(--surface-subtle); }
     .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    .btn-sm {
+      padding: 4px 9px;
+      font-size: 12px;
+    }
 
     /* KPI Strip */
     .kpi-grid {
@@ -229,6 +281,9 @@
     }
 
     .filter-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       border: none;
       background: transparent;
       color: var(--text-secondary);
@@ -240,11 +295,25 @@
     }
 
     .filter-btn.active {
-      background: #111827;
-      color: #ffffff;
+      background: var(--filter-active-bg);
+      color: var(--filter-active-text);
     }
 
     .filter-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    .tab-count {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      color: var(--text-muted);
+    }
+
+    .filter-btn.active .tab-count {
+      background: rgba(255, 255, 255, 0.2);
+      color: inherit;
+    }
 
     .search-input {
       min-width: 240px;
@@ -259,7 +328,7 @@
     .search-input:focus {
       outline: none;
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
     }
 
     /* Alert / Error Banner */
@@ -276,13 +345,13 @@
     .banner strong { display: block; margin-bottom: 4px; }
     .banner code {
       font-family: var(--font-mono);
-      background: rgba(153, 27, 27, 0.08);
+      background: rgba(153, 27, 27, 0.12);
       padding: 2px 6px;
       border-radius: 4px;
       font-size: 12px;
     }
 
-    /* Job Cards */
+    /* Job Cards (Semantic <article>) */
     .jobs-list {
       display: flex;
       flex-direction: column;
@@ -296,9 +365,7 @@
       padding: 18px 20px;
       box-shadow: var(--shadow-sm);
       cursor: pointer;
-      transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
-      text-align: left;
-      width: 100%;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
     }
 
     .job-card:hover {
@@ -306,9 +373,8 @@
       box-shadow: var(--shadow-md);
     }
 
-    .job-card:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
+    .job-card:focus-within {
+      border-color: var(--accent);
     }
 
     .job-card.escalated {
@@ -351,8 +417,21 @@
       font-size: 15.5px;
       font-weight: 620;
       letter-spacing: -0.01em;
-      color: var(--text);
     }
+
+    .job-title-btn {
+      border: none;
+      background: transparent;
+      padding: 0;
+      margin: 0;
+      color: var(--text);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .job-title-btn:hover { color: var(--accent); }
+    .job-title-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
     .job-meta {
       display: flex;
@@ -374,6 +453,26 @@
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--text-secondary);
+    }
+
+    .progress-mini {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .progress-track {
+      width: 56px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: var(--pass-dot);
+      border-radius: 999px;
     }
 
     .badges-right {
@@ -466,9 +565,7 @@
       z-index: 0;
     }
 
-    .pipe-step.done:not(:last-child)::after {
-      background: var(--pass-dot);
-    }
+    .pipe-step.done:not(:last-child)::after { background: var(--pass-dot); }
 
     .pipe-node {
       width: 18px;
@@ -494,21 +591,21 @@
       background: var(--accent);
       border-color: var(--accent);
       color: #ffffff;
-      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.16);
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.2);
     }
 
     .pipe-step.rework .pipe-node {
       background: var(--changes-dot);
       border-color: var(--changes-dot);
       color: #ffffff;
-      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.18);
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
     }
 
     .pipe-step.blocked .pipe-node {
       background: var(--danger-dot);
       border-color: var(--danger-dot);
       color: #ffffff;
-      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.18);
+      box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.2);
     }
 
     .pipe-label {
@@ -543,7 +640,7 @@
       font-size: 12px;
       font-weight: 600;
       color: var(--text-secondary);
-      min-width: 76px;
+      min-width: 82px;
     }
 
     .chips {
@@ -595,6 +692,68 @@
       font-size: 12.5px;
     }
 
+    .escalation-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .copy-cmd-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--danger-border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+
+    .copy-cmd-btn:hover { background: var(--surface-subtle); }
+    .copy-cmd-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* Backlog View */
+    .backlog-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .backlog-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .backlog-header h2 { margin: 0; font-size: 16px; }
+    .backlog-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+
+    .backlog-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      font-size: 13.5px;
+    }
+
+    .backlog-item.done { opacity: 0.7; text-decoration: line-through; }
+    .backlog-item-main { display: flex; align-items: center; gap: 10px; }
+
     /* Empty & Loading States */
     .state-card {
       background: var(--surface);
@@ -613,7 +772,7 @@
 
     .state-card p {
       margin: 0 auto 14px;
-      max-width: 520px;
+      max-width: 540px;
       font-size: 13.5px;
       color: var(--text-muted);
     }
@@ -635,11 +794,11 @@
       color: var(--text);
     }
 
-    /* Detail Drawer / Modal */
+    /* Detail Drawer */
     .drawer-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(17, 24, 39, 0.45);
+      background: rgba(15, 23, 42, 0.55);
       display: none;
       justify-content: flex-end;
       z-index: 1000;
@@ -648,7 +807,7 @@
     .drawer-backdrop.open { display: flex; }
 
     .drawer {
-      width: min(920px, 100vw);
+      width: min(940px, 100vw);
       height: 100vh;
       background: var(--surface);
       box-shadow: var(--shadow-lg);
@@ -688,6 +847,7 @@
     }
 
     .close-btn:hover { background: var(--surface-subtle); color: var(--text); }
+    .close-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .drawer-summary {
       padding: 14px 22px;
@@ -706,7 +866,7 @@
       border-right: 1px solid var(--border);
       padding: 14px 12px;
       overflow-y: auto;
-      background: #fbfcfe;
+      background: var(--surface-nav);
     }
 
     .nav-group-label {
@@ -739,6 +899,7 @@
     }
 
     .nav-item:hover { background: var(--surface-subtle); color: var(--text); }
+    .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     .nav-item.active {
       background: var(--accent-soft);
       color: var(--accent);
@@ -795,7 +956,7 @@
     .md-content h1 { font-size: 20px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
     .md-content h2 { font-size: 16px; margin: 20px 0 8px; }
     .md-content h3 { font-size: 14.5px; margin: 16px 0 6px; }
-    .md-content h4 { font-size: 13.5px; margin: 14px 0 4px; }
+    .md-content h4, .md-content h5, .md-content h6 { font-size: 13.5px; margin: 14px 0 4px; }
     .md-content p { margin: 0 0 10px; }
     .md-content ul, .md-content ol { margin: 0 0 12px; padding-left: 22px; }
     .md-content li { margin-bottom: 4px; }
@@ -817,10 +978,11 @@
       border: 1px solid var(--border);
     }
     .md-content pre {
-      background: #111827;
-      color: #f9fafb;
+      background: #0f172a;
+      color: #f8fafc;
       padding: 12px 14px;
       border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
       overflow-x: auto;
       margin: 10px 0 14px;
     }
@@ -841,10 +1003,7 @@
       padding: 7px 10px;
       text-align: left;
     }
-    .md-content th {
-      background: var(--surface-subtle);
-      font-weight: 600;
-    }
+    .md-content th { background: var(--surface-subtle); font-weight: 600; }
     .md-content a { color: var(--accent); text-decoration: underline; }
 
     .md-verdict {
@@ -926,6 +1085,7 @@
           <span class="pulse-dot" id="syncDot"></span>
           <span id="syncText">Connecting to board.json&hellip;</span>
         </div>
+        <button type="button" class="btn" id="themeBtn" aria-label="Toggle dark theme">Dark mode</button>
         <button type="button" class="btn" id="togglePollBtn" aria-pressed="false">Pause polling</button>
         <button type="button" class="btn" id="refreshBtn">Refresh</button>
       </div>
@@ -945,6 +1105,7 @@
         <button type="button" class="filter-btn" data-filter="active" role="tab" aria-selected="false">Active</button>
         <button type="button" class="filter-btn" data-filter="needs-human" role="tab" aria-selected="false">Needs Human</button>
         <button type="button" class="filter-btn" data-filter="merged" role="tab" aria-selected="false">Merged</button>
+        <button type="button" class="filter-btn" data-filter="backlog" role="tab" aria-selected="false">Backlog <span class="tab-count" id="backlogCount">0</span></button>
       </div>
       <input type="search" class="search-input" id="searchInput" placeholder="Filter by ID, title, or branch&hellip;" aria-label="Filter jobs" />
     </section>
@@ -982,7 +1143,11 @@
 
       const POLL_INTERVAL_MS = 5000;
       const BOARD_URL = './board.json';
-      const REVIEW_ROLES = [
+      const BACKLOG_URL = './backlog.md';
+      const CONFIG_URL = './config.json';
+      const THEME_STORAGE_KEY = 'specforge-theme';
+
+      const DEFAULT_ROLES = [
         { key: 'security', label: 'Security' },
         { key: 'ux', label: 'UX' },
         { key: 'ui', label: 'UI' },
@@ -1027,6 +1192,11 @@
 
       const state = {
         board: null,
+        lastBoardSignature: null,
+        backlogItems: [],
+        lastBacklogText: null,
+        reviewRoles: DEFAULT_ROLES.slice(),
+        maxRounds: 2,
         loading: true,
         error: null,
         polling: true,
@@ -1035,12 +1205,15 @@
         search: '',
         selectedJobId: null,
         selectedArtifactKey: null,
+        lastNavHtml: null,
+        lastFocusedEl: null,
         lastSync: null
       };
 
       const el = {
         syncDot: document.getElementById('syncDot'),
         syncText: document.getElementById('syncText'),
+        themeBtn: document.getElementById('themeBtn'),
         togglePollBtn: document.getElementById('togglePollBtn'),
         refreshBtn: document.getElementById('refreshBtn'),
         kpiTotal: document.getElementById('kpiTotal'),
@@ -1048,10 +1221,12 @@
         kpiReview: document.getElementById('kpiReview'),
         kpiHuman: document.getElementById('kpiHuman'),
         kpiMerged: document.getElementById('kpiMerged'),
+        backlogCount: document.getElementById('backlogCount'),
         errorBanner: document.getElementById('errorBanner'),
         jobsContainer: document.getElementById('jobsContainer'),
         searchInput: document.getElementById('searchInput'),
         drawerBackdrop: document.getElementById('drawerBackdrop'),
+        drawerPanel: document.getElementById('drawerPanel'),
         drawerCloseBtn: document.getElementById('drawerCloseBtn'),
         drawerJobId: document.getElementById('drawerJobId'),
         drawerTitle: document.getElementById('drawerTitle'),
@@ -1062,6 +1237,29 @@
         artifactNav: document.getElementById('artifactNav'),
         artifactPane: document.getElementById('artifactPane')
       };
+
+      function roleLabelFromKey(key) {
+        const known = { security: 'Security', ux: 'UX', ui: 'UI', code: 'Code', perf: 'Perf', db: 'DB' };
+        if (Object.prototype.hasOwnProperty.call(known, key)) return known[key];
+        return key.charAt(0).toUpperCase() + key.slice(1);
+      }
+
+      function applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        el.themeBtn.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
+        el.themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+      }
+
+      function initTheme() {
+        let saved = null;
+        try { saved = window.localStorage.getItem(THEME_STORAGE_KEY); } catch (_) {}
+        if (saved === 'dark' || saved === 'light') {
+          applyTheme(saved);
+        } else {
+          const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          applyTheme(prefersDark ? 'dark' : 'light');
+        }
+      }
 
       function escapeHtml(str) {
         return String(str == null ? '' : str)
@@ -1081,7 +1279,6 @@
       }
 
       function renderInlineMarkdown(escapedText) {
-        // Input MUST already be HTML-escaped.
         const codeTokens = [];
         let out = escapedText.replace(/`([^`]+)`/g, function (_, code) {
           const idx = codeTokens.length;
@@ -1089,7 +1286,6 @@
           return '\u0000CODE' + idx + '\u0000';
         });
 
-        // Links [label](url)
         out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, function (_, label, url) {
           const decodedUrl = url.replace(/&amp;/g, '&');
           const safe = sanitizeHref(decodedUrl);
@@ -1097,6 +1293,7 @@
           return '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + label + '</a>';
         });
 
+        out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
         out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
         out = out.replace(/__([^_]+)__/g, '<strong>$1</strong>');
         out = out.replace(/(^|[^\*])\*([^\*]+)\*(?!\*)/g, '$1<em>$2</em>');
@@ -1114,18 +1311,19 @@
         let i = 0;
         const tableSepRe = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/;
 
-        // Highlight line-1 verdict / decision badges
-        if (lines.length > 0) {
-          const first = lines[0].trim();
-          if (first === 'VERDICT: PASS' || first === 'APPROVE') {
+        // Skip leading blank lines for verdict detection
+        while (i < lines.length && !lines[i].trim()) i++;
+        if (i < lines.length) {
+          const first = lines[i].trim();
+          if (first === 'VERDICT: PASS' || first === 'VERDICT: PASS (N/A)' || first === 'APPROVE') {
             html.push('<div class="md-verdict pass">' + escapeHtml(first) + '</div>');
-            i = 1;
+            i++;
           } else if (first === 'VERDICT: CHANGES') {
             html.push('<div class="md-verdict changes">' + escapeHtml(first) + '</div>');
-            i = 1;
+            i++;
           } else if (first === 'ESCALATE') {
             html.push('<div class="md-verdict escalate">' + escapeHtml(first) + '</div>');
-            i = 1;
+            i++;
           }
         }
 
@@ -1140,7 +1338,6 @@
         while (i < lines.length) {
           const line = lines[i];
 
-          // Fenced code blocks
           if (/^\s*```/.test(line)) {
             closeLists();
             const codeLines = [];
@@ -1154,14 +1351,12 @@
             continue;
           }
 
-          // Blank line
           if (!line.trim()) {
             closeLists();
             i++;
             continue;
           }
 
-          // Horizontal rule
           if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) {
             closeLists();
             html.push('<hr />');
@@ -1169,8 +1364,7 @@
             continue;
           }
 
-          // Headings
-          const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+          const headingMatch = line.match(/^(#{1,6})\s+(.+)$/);
           if (headingMatch) {
             closeLists();
             const level = headingMatch[1].length;
@@ -1179,7 +1373,6 @@
             continue;
           }
 
-          // Blockquote
           if (/^\s*>\s?/.test(line)) {
             closeLists();
             const quoteLines = [];
@@ -1191,7 +1384,6 @@
             continue;
           }
 
-          // Markdown table
           if (
             line.indexOf('|') !== -1 &&
             i + 1 < lines.length &&
@@ -1221,25 +1413,25 @@
             continue;
           }
 
-          // Unordered list (including task checkboxes)
-          const ulMatch = line.match(/^\s*[-*]\s+(.+)$/);
+          const ulMatch = line.match(/^(\s*)[-*]\s+(.+)$/);
           if (ulMatch) {
             if (inOl) { html.push('</ol>'); inOl = false; }
             if (!inUl) { html.push('<ul>'); inUl = true; }
-            let itemText = ulMatch[1];
+            const indent = Math.min(Math.floor(ulMatch[1].length / 2), 4);
+            const padStyle = indent > 0 ? ' style="margin-left:' + (indent * 16) + 'px"' : '';
+            const itemText = ulMatch[2];
             const checkMatch = itemText.match(/^\[([ xX])\]\s+(.+)$/);
             if (checkMatch) {
               const done = checkMatch[1].toLowerCase() === 'x';
               const icon = done ? '<span class="md-check checked">&#10003;</span>' : '<span class="md-check unchecked">&#9744;</span>';
-              html.push('<li>' + icon + renderInlineMarkdown(escapeHtml(checkMatch[2])) + '</li>');
+              html.push('<li' + padStyle + '>' + icon + renderInlineMarkdown(escapeHtml(checkMatch[2])) + '</li>');
             } else {
-              html.push('<li>' + renderInlineMarkdown(escapeHtml(itemText)) + '</li>');
+              html.push('<li' + padStyle + '>' + renderInlineMarkdown(escapeHtml(itemText)) + '</li>');
             }
             i++;
             continue;
           }
 
-          // Ordered list
           const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
           if (olMatch) {
             if (inUl) { html.push('</ul>'); inUl = false; }
@@ -1249,14 +1441,13 @@
             continue;
           }
 
-          // Paragraph
           closeLists();
           const paraLines = [];
           while (
             i < lines.length &&
             lines[i].trim() &&
             !/^\s*```/.test(lines[i]) &&
-            !/^#{1,4}\s+/.test(lines[i]) &&
+            !/^#{1,6}\s+/.test(lines[i]) &&
             !/^\s*[-*]\s+/.test(lines[i]) &&
             !/^\s*\d+\.\s+/.test(lines[i]) &&
             !/^\s*>\s?/.test(lines[i]) &&
@@ -1282,6 +1473,19 @@
         if (diffSec < 3600 && diffSec >= 0) return Math.floor(diffSec / 60) + 'm ago';
         if (diffSec < 86400 && diffSec >= 0) return Math.floor(diffSec / 3600) + 'h ago';
         return dt.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+      }
+
+      function formatDuration(startIso, endIso) {
+        if (!startIso) return null;
+        const start = new Date(startIso).getTime();
+        const end = endIso ? new Date(endIso).getTime() : Date.now();
+        if (isNaN(start) || isNaN(end) || end < start) return null;
+        const totalMin = Math.floor((end - start) / 60000);
+        if (totalMin < 1) return '<1m';
+        if (totalMin < 60) return totalMin + 'm';
+        const hrs = Math.floor(totalMin / 60);
+        const mins = totalMin % 60;
+        return mins > 0 ? (hrs + 'h ' + mins + 'm') : (hrs + 'h');
       }
 
       function getStageBadgeClass(stage) {
@@ -1343,20 +1547,32 @@
           '</div>';
       }
 
+      function getRolesForJob(job) {
+        const keys = state.reviewRoles.map(function (r) { return r.key; });
+        if (job && job.reviews && typeof job.reviews === 'object') {
+          Object.keys(job.reviews).forEach(function (k) {
+            if (keys.indexOf(k) === -1) keys.push(k);
+          });
+        }
+        return keys.map(function (k) {
+          const found = state.reviewRoles.find(function (r) { return r.key === k; });
+          return found || { key: k, label: roleLabelFromKey(k) };
+        });
+      }
+
       function getNormalizedRounds(job) {
         if (Array.isArray(job.roundHistory) && job.roundHistory.length > 0) {
           return job.roundHistory;
         }
+        const defaultMap = {};
+        state.reviewRoles.forEach(function (r) { defaultMap[r.key] = 'pending'; });
         if ((job.round || 0) > 0 || (job.reviews && Object.keys(job.reviews).length > 0)) {
           return [{
             round: Math.max(1, Number(job.round) || 1),
-            reviews: job.reviews || { security: 'pending', ux: 'pending', ui: 'pending', code: 'pending' }
+            reviews: job.reviews || defaultMap
           }];
         }
-        return [{
-          round: 0,
-          reviews: job.reviews || { security: 'pending', ux: 'pending', ui: 'pending', code: 'pending' }
-        }];
+        return [{ round: 0, reviews: job.reviews || defaultMap }];
       }
 
       function renderReviewChip(roleLabel, verdict) {
@@ -1374,11 +1590,12 @@
 
       function renderReviewRounds(job) {
         const rounds = getNormalizedRounds(job);
+        const roles = getRolesForJob(job);
         return '<div class="reviews-section">' +
           rounds.map(function (r) {
-            const label = r.round > 0 ? ('Round ' + r.round + ' / 2') : 'Reviews';
+            const label = r.round > 0 ? ('Round ' + r.round + ' / ' + state.maxRounds) : 'Reviews';
             const map = r.reviews || {};
-            const chipsHtml = REVIEW_ROLES.map(function (role) {
+            const chipsHtml = roles.map(function (role) {
               return renderReviewChip(role.label, map[role.key] || 'pending');
             }).join('');
             return '<div class="review-round-row">' +
@@ -1387,6 +1604,30 @@
               '</div>';
           }).join('') +
           '</div>';
+      }
+
+      function renderEscalationBlock(job) {
+        if (job.stage !== 'needs-human') return '';
+        const approveCmd = '/factory approve ' + job.id;
+        const reworkCmd = '/factory rework ' + job.id + ' <describe fix>';
+        const reason = job.escalationReason || 'Escalated for human review.';
+        return '<div class="escalation-note">' +
+          '<strong>Human intervention required:</strong> ' + escapeHtml(reason) +
+          '<div class="escalation-actions">' +
+            '<button type="button" class="copy-cmd-btn" data-copy-cmd="' + escapeHtml(approveCmd) + '">Copy: ' + escapeHtml(approveCmd) + '</button>' +
+            '<button type="button" class="copy-cmd-btn" data-copy-cmd="' + escapeHtml(reworkCmd) + '">Copy: ' + escapeHtml(reworkCmd) + '</button>' +
+          '</div>' +
+          '</div>';
+      }
+
+      function renderTaskProgressMeta(job) {
+        const m = job.metrics;
+        if (!m || !m.tasksTotal) return '';
+        const pct = Math.round((Math.min(m.tasksDone || 0, m.tasksTotal) / m.tasksTotal) * 100);
+        return '<span class="meta-item progress-mini" title="Tasks completed in tasks.md">' +
+          'Tasks: <span class="meta-mono">' + (m.tasksDone || 0) + '/' + m.tasksTotal + '</span>' +
+          '<span class="progress-track" aria-hidden="true"><span class="progress-fill" style="width:' + pct + '%"></span></span>' +
+          '</span>';
       }
 
       function updateKpis(jobs) {
@@ -1418,7 +1659,56 @@
         return true;
       }
 
-      function renderBoard() {
+      function parseBacklog(text) {
+        const items = [];
+        const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+        lines.forEach(function (ln) {
+          const m = ln.match(/^\s*[-*]\s+\[([ xX])\]\s+(.+)$/);
+          if (m) {
+            items.push({ done: m[1].toLowerCase() === 'x', text: m[2].trim() });
+          }
+        });
+        return items;
+      }
+
+      function renderBacklogView() {
+        const q = state.search.toLowerCase();
+        const items = state.backlogItems.filter(function (it) {
+          return !q || it.text.toLowerCase().indexOf(q) !== -1;
+        });
+        const queued = items.filter(function (it) { return !it.done; });
+        const completed = items.filter(function (it) { return it.done; });
+
+        if (items.length === 0) {
+          el.jobsContainer.innerHTML =
+            '<div class="state-card"><h2>Backlog is empty</h2><p>Add unchecked items (<code>- [ ] Feature title</code>) to <code>factory/backlog.md</code> and run <code>/factory next</code>.</p></div>';
+          return;
+        }
+
+        const listHtml = queued.concat(completed).map(function (it, idx) {
+          const badge = it.done
+            ? '<span class="badge stage-merged">Done</span>'
+            : (idx === 0 ? '<span class="badge stage-active">Up next</span>' : '<span class="badge decision-pending">Queued</span>');
+          return '<li class="backlog-item' + (it.done ? ' done' : '') + '">' +
+            '<span class="backlog-item-main">' +
+              '<span class="md-check ' + (it.done ? 'checked' : 'unchecked') + '">' + (it.done ? '&#10003;' : '&#9744;') + '</span>' +
+              '<span>' + escapeHtml(it.text) + '</span>' +
+            '</span>' +
+            badge +
+            '</li>';
+        }).join('');
+
+        el.jobsContainer.innerHTML =
+          '<section class="backlog-panel">' +
+            '<div class="backlog-header">' +
+              '<div><h2>Factory Backlog (<code>factory/backlog.md</code>)</h2><span class="meta-item">' + queued.length + ' queued &middot; ' + completed.length + ' completed</span></div>' +
+              '<button type="button" class="btn btn-sm" data-copy-cmd="/factory next">Copy: /factory next</button>' +
+            '</div>' +
+            '<ul class="backlog-list">' + listHtml + '</ul>' +
+          '</section>';
+      }
+
+      function renderBoard(forceRender) {
         if (state.error) {
           el.errorBanner.hidden = false;
           el.errorBanner.innerHTML =
@@ -1429,19 +1719,30 @@
           el.errorBanner.hidden = true;
         }
 
+        const jobs = (state.board && Array.isArray(state.board.jobs)) ? state.board.jobs : [];
+        updateKpis(jobs);
+
+        if (state.filter === 'backlog') {
+          renderBacklogView();
+          return;
+        }
+
         if (state.loading && !state.board) {
           el.jobsContainer.innerHTML = '<div class="state-card"><h2>Loading factory board&hellip;</h2><p>Fetching <code>board.json</code>.</p></div>';
           return;
         }
 
-        const jobs = (state.board && Array.isArray(state.board.jobs)) ? state.board.jobs : [];
-        updateKpis(jobs);
+        const signature = JSON.stringify({ filter: state.filter, search: state.search, maxRounds: state.maxRounds, roles: state.reviewRoles, jobs: jobs });
+        if (!forceRender && signature === state.lastBoardSignature) {
+          return;
+        }
+        state.lastBoardSignature = signature;
 
         if (jobs.length === 0) {
           el.jobsContainer.innerHTML =
             '<div class="state-card">' +
             '<h2>No factory jobs yet</h2>' +
-            '<p>Start a Spec Kit&ndash;driven feature in Claude Code and this board will update automatically as specifications, builds, parallel reviews, and approvals progress.</p>' +
+            '<p>Start a Spec Kit&ndash;driven feature in your coding agent and this board will update automatically as specifications, builds, parallel reviews, and approvals progress.</p>' +
             '<div class="cmd-strip">' +
             '<span class="cmd-chip">/factory Add API rate limiting</span>' +
             '<span class="cmd-chip">/factory next</span>' +
@@ -1460,23 +1761,26 @@
           const cardCls = 'job-card' +
             (job.stage === 'needs-human' ? ' escalated' : '') +
             (job.stage === 'merged' ? ' merged' : '');
-          const roundText = 'Round ' + (job.round || 0) + ' / 2';
+          const roundText = 'Round ' + (job.round || 0) + ' / ' + state.maxRounds;
           const decisionText = 'Decision: ' + (job.decision || 'pending');
-          const escHtml = (job.stage === 'needs-human' && job.escalationReason)
-            ? '<div class="escalation-note"><strong>Human intervention required:</strong> ' + escapeHtml(job.escalationReason) + '</div>'
-            : '';
+          const duration = formatDuration(job.createdAt, job.stage === 'merged' ? job.updatedAt : null);
+          const durationHtml = duration ? '<span class="meta-item">Duration: <span class="meta-mono">' + escapeHtml(duration) + '</span></span>' : '';
+          const wtHtml = job.worktreePath ? '<span class="meta-item">Worktree: <span class="meta-mono">' + escapeHtml(job.worktreePath) + '</span></span>' : '';
 
-          return '<button type="button" class="' + cardCls + '" data-job-id="' + escapeHtml(job.id) + '">' +
+          return '<article class="' + cardCls + '" data-job-id="' + escapeHtml(job.id) + '">' +
             '<div class="job-head">' +
               '<div>' +
                 '<div class="job-title-row">' +
                   '<span class="job-id">' + escapeHtml(job.id) + '</span>' +
-                  '<h2 class="job-title">' + escapeHtml(job.title) + '</h2>' +
+                  '<h2 class="job-title"><button type="button" class="job-title-btn" data-open-job="' + escapeHtml(job.id) + '">' + escapeHtml(job.title) + '</button></h2>' +
                 '</div>' +
                 '<div class="job-meta">' +
                   '<span class="meta-item">Branch: <span class="meta-mono">' + escapeHtml(job.branch || ('factory/' + job.id)) + '</span></span>' +
                   '<span class="meta-item">SDD Phase: <span class="meta-mono">' + escapeHtml(job.sddPhase || 'specify') + '</span></span>' +
                   '<span class="meta-item">' + escapeHtml(roundText) + '</span>' +
+                  renderTaskProgressMeta(job) +
+                  durationHtml +
+                  wtHtml +
                   '<span class="meta-item" title="' + escapeHtml(job.updatedAt || '') + '">Updated ' + escapeHtml(formatTime(job.updatedAt)) + '</span>' +
                 '</div>' +
               '</div>' +
@@ -1487,11 +1791,10 @@
             '</div>' +
             renderPipeline(job) +
             renderReviewRounds(job) +
-            escHtml +
-            '</button>';
+            renderEscalationBlock(job) +
+            '</article>';
         }).join('');
 
-        // Re-sync open drawer if a job is currently selected
         if (state.selectedJobId) {
           const current = jobs.find(function (j) { return j.id === state.selectedJobId; });
           if (current) {
@@ -1529,6 +1832,7 @@
             items: [
               { key: 'request', label: 'Feature Request', path: jobBase + '/request.md', repoPath: 'factory/jobs/' + job.id + '/request.md' },
               { key: 'build', label: 'Build Report', path: jobBase + '/build.md', repoPath: 'factory/jobs/' + job.id + '/build.md' },
+              { key: 'rework-note', label: 'Rework Notes', path: jobBase + '/rework-note.md', repoPath: 'factory/jobs/' + job.id + '/rework-note.md' },
               {
                 key: 'decision',
                 label: 'Final Decision',
@@ -1541,12 +1845,13 @@
         ];
 
         const rounds = getNormalizedRounds(job);
+        const roles = getRolesForJob(job);
         for (let r = 1; r <= maxRound; r++) {
           const roundObj = rounds.find(function (item) { return item.round === r; });
           const rMap = (roundObj && roundObj.reviews) ? roundObj.reviews : {};
           groups.push({
             label: 'Review Round ' + r,
-            items: REVIEW_ROLES.map(function (role) {
+            items: roles.map(function (role) {
               const v = rMap[role.key];
               return {
                 key: 'r' + r + '-' + role.key,
@@ -1563,6 +1868,7 @@
       }
 
       function renderDrawerHeader(job) {
+        const duration = formatDuration(job.createdAt, job.stage === 'merged' ? job.updatedAt : null);
         el.drawerJobId.textContent = job.id;
         el.drawerTitle.textContent = job.title;
         el.drawerStageBadge.innerHTML = '<span class="badge ' + getStageBadgeClass(job.stage) + '"><span class="badge-dot"></span>' + escapeHtml(job.stage) + '</span>';
@@ -1571,11 +1877,10 @@
           '<span class="meta-item">Branch: <span class="meta-mono">' + escapeHtml(job.branch || ('factory/' + job.id)) + '</span></span>' +
           '<span class="meta-item">Spec Dir: <span class="meta-mono">' + escapeHtml(job.specDir || ('specs/' + job.id)) + '</span></span>' +
           '<span class="meta-item">Builder: <span class="meta-mono">' + escapeHtml(job.builderName || ('builder-' + job.id)) + '</span></span>' +
+          renderTaskProgressMeta(job) +
+          (duration ? '<span class="meta-item">Duration: <span class="meta-mono">' + escapeHtml(duration) + '</span></span>' : '') +
           '<span class="meta-item">Updated: ' + escapeHtml(job.updatedAt || 'Unknown') + '</span>';
-        el.drawerSummary.innerHTML = renderPipeline(job) + renderReviewRounds(job) +
-          ((job.stage === 'needs-human' && job.escalationReason)
-            ? '<div class="escalation-note"><strong>Escalation Reason:</strong> ' + escapeHtml(job.escalationReason) + '</div>'
-            : '');
+        el.drawerSummary.innerHTML = renderPipeline(job) + renderReviewRounds(job) + renderEscalationBlock(job);
       }
 
       function renderArtifactNav(job) {
@@ -1599,9 +1904,9 @@
             }).join('');
         }).join('');
 
-        if (el.artifactNav.dataset.renderedHtml !== navHtml) {
-          if (el.artifactNav.dataset.renderedHash !== navHtml) { el.artifactNav.innerHTML = navHtml; el.artifactNav.dataset.renderedHash = navHtml; }
-          el.artifactNav.dataset.renderedHtml = navHtml;
+        if (state.lastNavHtml !== navHtml) {
+          el.artifactNav.innerHTML = navHtml;
+          state.lastNavHtml = navHtml;
         }
         return allItems;
       }
@@ -1626,8 +1931,7 @@
 
       async function loadArtifact(item) {
         state.selectedArtifactKey = item.key;
-        const navBtns = el.artifactNav.querySelectorAll('.nav-item');
-        navBtns.forEach(function (b) {
+        el.artifactNav.querySelectorAll('.nav-item').forEach(function (b) {
           b.classList.toggle('active', b.getAttribute('data-artifact-key') === item.key);
         });
 
@@ -1660,8 +1964,10 @@
         const job = jobs.find(function (j) { return j.id === jobId; });
         if (!job) return;
 
+        state.lastFocusedEl = document.activeElement;
         state.selectedJobId = jobId;
         state.selectedArtifactKey = 'build';
+        state.lastNavHtml = null;
         renderDrawerHeader(job);
         const items = renderArtifactNav(job);
 
@@ -1676,8 +1982,30 @@
       function closeDrawer() {
         state.selectedJobId = null;
         state.selectedArtifactKey = null;
+        state.lastNavHtml = null;
         el.drawerBackdrop.classList.remove('open');
         el.drawerBackdrop.hidden = true;
+        if (state.lastFocusedEl && typeof state.lastFocusedEl.focus === 'function') {
+          state.lastFocusedEl.focus();
+        }
+        state.lastFocusedEl = null;
+      }
+
+      function trapDrawerFocus(ev) {
+        if (ev.key !== 'Tab' || !state.selectedJobId) return;
+        const focusables = el.drawerPanel.querySelectorAll(
+          'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
       }
 
       function updateSyncIndicator() {
@@ -1690,6 +2018,42 @@
           el.syncText.textContent = 'Live \u00b7 synced ' + state.lastSync.toLocaleTimeString();
         } else {
           el.syncText.textContent = 'Live \u00b7 polling every 5s';
+        }
+      }
+
+      async function fetchConfig() {
+        try {
+          const res = await fetch(CONFIG_URL + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!res.ok) return;
+          const cfg = await res.json();
+          if (cfg && Array.isArray(cfg.roles) && cfg.roles.length > 0) {
+            state.reviewRoles = cfg.roles.map(function (k) {
+              const norm = String(k).trim().toLowerCase();
+              return { key: norm, label: roleLabelFromKey(norm) };
+            });
+          }
+          if (cfg && typeof cfg.maxRounds === 'number' && cfg.maxRounds >= 1) {
+            state.maxRounds = cfg.maxRounds;
+          }
+        } catch (_) {
+          // Optional config.json; silently keep defaults
+        }
+      }
+
+      async function fetchBacklog() {
+        try {
+          const res = await fetch(BACKLOG_URL + '?t=' + Date.now(), { cache: 'no-store' });
+          if (!res.ok) return;
+          const text = await res.text();
+          if (text !== state.lastBacklogText) {
+            state.lastBacklogText = text;
+            state.backlogItems = parseBacklog(text);
+            const queuedCount = state.backlogItems.filter(function (it) { return !it.done; }).length;
+            el.backlogCount.textContent = String(queuedCount);
+            if (state.filter === 'backlog') renderBacklogView();
+          }
+        } catch (_) {
+          // Optional backlog.md
         }
       }
 
@@ -1710,7 +2074,8 @@
           state.loading = false;
         }
         updateSyncIndicator();
-        renderBoard();
+        renderBoard(false);
+        fetchBacklog();
       }
 
       function startPolling() {
@@ -1733,8 +2098,33 @@
         updateSyncIndicator();
       }
 
+      async function handleCopyClick(btn) {
+        const cmd = btn.getAttribute('data-copy-cmd');
+        if (!cmd) return;
+        const original = btn.textContent;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(cmd);
+          }
+          btn.textContent = 'Copied!';
+        } catch (_) {
+          btn.textContent = cmd;
+        }
+        window.setTimeout(function () { btn.textContent = original; }, 1400);
+      }
+
       // Event listeners
-      el.refreshBtn.addEventListener('click', fetchBoard);
+      el.themeBtn.addEventListener('click', function () {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        try { window.localStorage.setItem(THEME_STORAGE_KEY, next); } catch (_) {}
+      });
+
+      el.refreshBtn.addEventListener('click', function () {
+        fetchConfig();
+        fetchBoard();
+      });
+
       el.togglePollBtn.addEventListener('click', function () {
         if (state.polling) stopPolling();
         else { fetchBoard(); startPolling(); }
@@ -1748,20 +2138,31 @@
             b.classList.toggle('active', active);
             b.setAttribute('aria-selected', active ? 'true' : 'false');
           });
-          renderBoard();
+          renderBoard(true);
         });
       });
 
       el.searchInput.addEventListener('input', function () {
         state.search = el.searchInput.value.trim();
-        renderBoard();
+        renderBoard(true);
       });
 
       el.jobsContainer.addEventListener('click', function (ev) {
+        const copyBtn = ev.target.closest('[data-copy-cmd]');
+        if (copyBtn) {
+          ev.stopPropagation();
+          handleCopyClick(copyBtn);
+          return;
+        }
         const card = ev.target.closest('.job-card');
         if (!card) return;
         const jobId = card.getAttribute('data-job-id');
         if (jobId) openJobDrawer(jobId);
+      });
+
+      el.drawerSummary.addEventListener('click', function (ev) {
+        const copyBtn = ev.target.closest('[data-copy-cmd]');
+        if (copyBtn) handleCopyClick(copyBtn);
       });
 
       el.artifactNav.addEventListener('click', function (ev) {
@@ -1783,11 +2184,15 @@
       });
       document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape' && state.selectedJobId) closeDrawer();
+        else trapDrawerFocus(ev);
       });
 
       // Boot
-      fetchBoard();
-      startPolling();
+      initTheme();
+      fetchConfig().then(function () {
+        fetchBoard();
+        startPolling();
+      });
     })();
   </script>
 </body>

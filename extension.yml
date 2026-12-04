@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: factory
   name: "SpecForge — Spec Kit Visual Software Factory"
-  version: "1.0.0"
+  version: "2.0.0"
   description: "Agent-agnostic Spec Kit-powered visual software factory with parallel independent reviews, WAIT FOR ALL barrier, bounded rework, approval gate, and self-contained HTML dashboard."
   category: "workflow"
   effect: "read-write"

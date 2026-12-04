@@ -30,11 +30,11 @@ Write ONLY to the assigned file: `factory/jobs/<job-id>/round-<N>/review-securit
 
 ### Required Format
 
-Line 1 MUST be **exactly** `VERDICT: PASS` or `VERDICT: CHANGES`.
+Line 1 MUST be **exactly** `VERDICT: PASS`, `VERDICT: PASS (N/A)` (only if zero security surface changed), or `VERDICT: CHANGES`.
 
 ```markdown
 VERDICT: PASS
-(or VERDICT: CHANGES)
+(or VERDICT: PASS (N/A) or VERDICT: CHANGES)
 
 ## Summary
 Concise security assessment of the implementation.

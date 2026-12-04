@@ -1,0 +1,144 @@
+"""Unit tests for skills/factory/scripts/init_factory.py."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+INIT_SCRIPT = REPO_ROOT / "skills" / "factory" / "scripts" / "init_factory.py"
+
+
+def run_cmd(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True, check=False)
+
+
+def init_git_repo(path: Path, branch: str = "main") -> None:
+    run_cmd(["git", "init", "-b", branch], path)
+    run_cmd(["git", "config", "user.name", "Test User"], path)
+    run_cmd(["git", "config", "user.email", "test@example.com"], path)
+    (path / "README.md").write_text("# Test Repo\n", encoding="utf-8")
+    run_cmd(["git", "add", "README.md"], path)
+    run_cmd(["git", "commit", "-m", "initial commit"], path)
+
+
+class TestInitFactory(unittest.TestCase):
+    def test_scaffolds_factory_and_detects_clean_git_and_speckit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="trunk")
+            specify_dir = root / ".specify"
+            (specify_dir / "scripts" / "bash").mkdir(parents=True)
+            (specify_dir / "memory").mkdir(parents=True)
+            (specify_dir / "integration.json").write_text(
+                json.dumps(
+                    {
+                        "version": "1.5.0",
+                        "default_integration": "codex",
+                        "integration_settings": {
+                            "codex": {"script": "sh", "invoke_separator": "."}
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            run_cmd(["git", "add", ".specify"], root)
+            run_cmd(["git", "commit", "-m", "init speckit"], root)
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+
+            self.assertTrue(data["ok"])
+            self.assertTrue((root / "factory" / "board.json").is_file())
+            self.assertTrue((root / "factory" / "dashboard.html").is_file())
+            self.assertTrue(data["git"]["isRepo"])
+            self.assertTrue(data["git"]["hasCommits"])
+            self.assertEqual(data["git"]["defaultBranch"], "trunk")
+            self.assertEqual(data["git"]["dirtyUserFiles"], [])
+            self.assertFalse(data["git"]["dirty"])
+            self.assertTrue(data["speckit"]["installed"])
+            self.assertEqual(data["speckit"]["invokeSeparator"], ".")
+            self.assertEqual(data["speckit"]["commands"]["specify"], "/speckit.specify")
+            self.assertEqual(data["config"]["roles"], ["security", "ux", "ui", "code"])
+            self.assertEqual(data["config"]["maxRounds"], 2)
+
+    def test_separates_dirty_factory_files_from_dirty_user_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            run_cmd(["git", "add", "factory"], root)
+            run_cmd(["git", "commit", "-m", "add factory"], root)
+
+            # Mutate factory/board.json only — should NOT mark dirtyUserFiles
+            board_path = root / "factory" / "board.json"
+            board_path.write_text('{"version": 1, "jobs": []}\n', encoding="utf-8")
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertFalse(data["git"]["dirty"])
+            self.assertEqual(data["git"]["dirtyUserFiles"], [])
+            self.assertIn("factory/board.json", data["git"]["dirtyFactoryFiles"])
+            self.assertTrue(data["git"]["hasFactoryChanges"])
+
+            # Now mutate a user file — MUST mark dirty=True
+            (root / "app.py").write_text("print('hi')\n", encoding="utf-8")
+            proc2 = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            data2 = json.loads(proc2.stdout)
+            self.assertTrue(data2["git"]["dirty"])
+            self.assertIn("app.py", data2["git"]["dirtyUserFiles"])
+
+    def test_reads_custom_factory_config_when_present(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            (root / "factory").mkdir()
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"roles": ["security", "code", "perf"], "maxRounds": 3, "worktreeMode": "always"}),
+                encoding="utf-8",
+            )
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertEqual(data["config"]["roles"], ["security", "code", "perf"])
+            self.assertEqual(data["config"]["maxRounds"], 3)
+            self.assertEqual(data["config"]["worktreeMode"], "always")
+
+    def test_init_constitution_copies_portable_template(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            (root / ".specify" / "memory").mkdir(parents=True)
+
+            proc = run_cmd(
+                [sys.executable, str(INIT_SCRIPT), "--target", str(root), "--init-constitution"],
+                root,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            const_path = root / ".specify" / "memory" / "constitution.md"
+            self.assertTrue(const_path.is_file())
+            text = const_path.read_text(encoding="utf-8")
+            self.assertNotIn("native Claude Code skills", text)
+
+    def test_warns_when_detached_head_has_no_default_branch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="feature-only")
+            run_cmd(["git", "checkout", "--detach", "HEAD"], root)
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertIsNone(data["git"]["defaultBranch"])
+            self.assertTrue(data["git"]["defaultBranchWarning"])
+
+
+if __name__ == "__main__":
+    unittest.main()
