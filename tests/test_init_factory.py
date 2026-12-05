@@ -423,6 +423,39 @@ class TestInitFactory(unittest.TestCase):
             self.assertNotIn("impeccableInstall", data_ro)
             self.assertFalse((root / ".impeccable.md").exists())
 
+    def test_detect_impeccable_ignores_unreadable_home_candidates(self) -> None:
+        import importlib.util
+        from unittest.mock import patch
+
+        spec = importlib.util.spec_from_file_location("init_factory_mod", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            fake_home = Path(tmp) / "restricted-home"
+            fake_home.mkdir()
+            (root / ".claude" / "skills" / "impeccable").mkdir(parents=True)
+
+            orig_is_dir = Path.is_dir
+
+            def guarded_is_dir(path_self: Path) -> bool:
+                if str(path_self).startswith(str(fake_home)):
+                    raise PermissionError(13, "Access is denied", str(path_self))
+                return orig_is_dir(path_self)
+
+            with patch.object(Path, "is_dir", guarded_is_dir):
+                info = mod.detect_impeccable_info(
+                    root,
+                    {"impeccable": {"enabled": True, "contextFile": ".impeccable.md"}},
+                    home_dir=fake_home,
+                )
+
+            self.assertTrue(info["installed"])
+            self.assertEqual(info["skillLocations"], [".claude/skills/impeccable"])
+
 
 if __name__ == "__main__":
     unittest.main()

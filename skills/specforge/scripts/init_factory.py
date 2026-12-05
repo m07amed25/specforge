@@ -590,20 +590,32 @@ def detect_impeccable_info(
     skill_locations: list[str] = []
     for rel in repo_skill_candidates:
         candidate = target / rel
-        if candidate.is_dir() or (candidate / "SKILL.md").is_file():
-            skill_locations.append(rel)
+        try:
+            if candidate.is_dir() or (candidate / "SKILL.md").is_file():
+                skill_locations.append(rel)
+        except OSError:
+            continue
 
-    home = home_dir if home_dir is not None else Path.home()
+    home: Path | None = home_dir
+    if home is None:
+        try:
+            home = Path.home()
+        except (OSError, RuntimeError):
+            home = None
     home_skill_candidates = (
         ".claude/skills/impeccable",
         ".agents/skills/impeccable",
         ".cursor/skills/impeccable",
         ".gemini/skills/impeccable",
     )
-    for rel in home_skill_candidates:
-        candidate = home / rel
-        if candidate.is_dir() or (candidate / "SKILL.md").is_file():
-            skill_locations.append(f"~/{rel}")
+    if home is not None:
+        for rel in home_skill_candidates:
+            candidate = home / rel
+            try:
+                if candidate.is_dir() or (candidate / "SKILL.md").is_file():
+                    skill_locations.append(f"~/{rel}")
+            except OSError:
+                continue
 
     context_candidates: list[str] = []
     for rel in (context_file, ".impeccable.md", "PRODUCT.md", "DESIGN.md"):
