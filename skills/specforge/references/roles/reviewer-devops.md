@@ -48,6 +48,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected manifests, workflows, scripts, config files, and diff scope.
 
+## Falsification Checks
+- Document at least 2 concrete CI/container/supply-chain failure hypotheses you actively checked before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled; exempt on `VERDICT: PASS (N/A)`).
+
 ## Required Corrections
 - Numbered, concrete fixes required before PASS (or "None." when PASS).
 

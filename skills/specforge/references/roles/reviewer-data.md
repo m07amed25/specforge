@@ -47,6 +47,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected migrations, models, persisted formats, contracts, and diff scope.
 
+## Falsification Checks
+- Document at least 2 concrete schema/migration/contract rollback failure hypotheses you actively checked before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled; exempt on `VERDICT: PASS (N/A)`).
+
 ## Required Corrections
 - Numbered, concrete fixes required before PASS (or "None." when PASS).
 

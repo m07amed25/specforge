@@ -38,11 +38,13 @@ from init_factory import (  # noqa: E402
     load_factory_config,
     run_git,
 )
+from mutate import render_mutation_markdown, run_diff_mutation  # noqa: E402
 from verify_rules import (  # noqa: E402
     check_architecture_rules,
     check_bugfix_tdd_evidence,
     check_diff_coverage,
     render_verification_extensions_markdown,
+    run_holdout_scenarios,
     run_runtime_checks,
 )
 
@@ -337,6 +339,9 @@ def render_checks_markdown(report: dict) -> str:
 
     lines.extend(render_verification_extensions_markdown(report))
 
+    if report.get("mutation") and report["mutation"].get("enabled"):
+        lines.extend(render_mutation_markdown(report["mutation"]))
+
     if report.get("traceability") and report["traceability"].get("hasArtifacts"):
         lines.extend(render_traceability_markdown(report["traceability"]))
 
@@ -387,6 +392,16 @@ def main() -> int:
         "--skip-tdd-check",
         action="store_true",
         help="Skip bugfix Red-to-Green TDD evidence enforcement.",
+    )
+    parser.add_argument(
+        "--skip-holdouts",
+        action="store_true",
+        help="Skip configured holdout scenario execution.",
+    )
+    parser.add_argument(
+        "--skip-mutation",
+        action="store_true",
+        help="Skip configured diff-scoped mutation testing.",
     )
     args = parser.parse_args()
 
@@ -460,6 +475,22 @@ def main() -> int:
     tdd_evidence = check_bugfix_tdd_evidence(job_root, args.job, job_type, base_branch, branch_ref, ver_cfg)
     runtime_report = run_runtime_checks(job_root, args.job, runtime_cfg, timeout=args.timeout)
 
+    holdouts_cfg = dict(config.get("holdouts", {}))
+    if args.skip_holdouts:
+        holdouts_cfg["enabled"] = False
+    holdouts_report = run_holdout_scenarios(job_root, target, holdouts_cfg, timeout=args.timeout)
+
+    mutation_cfg = dict(config.get("mutation", {}))
+    if args.skip_mutation:
+        mutation_cfg["enabled"] = False
+    mutation_report = run_diff_mutation(
+        job_root,
+        base_branch,
+        branch_ref,
+        commands.get("test"),
+        mutation_cfg,
+    )
+
     checks_passed = all(c["passed"] for c in check_results)
     ok = (
         checks_passed
@@ -470,6 +501,8 @@ def main() -> int:
         and diff_coverage["passed"]
         and tdd_evidence["passed"]
         and runtime_report["allPassed"]
+        and holdouts_report["passed"]
+        and mutation_report["passed"]
     )
 
     report = {
@@ -491,6 +524,8 @@ def main() -> int:
         "diffCoverage": diff_coverage,
         "tddEvidence": tdd_evidence,
         "runtimeChecks": runtime_report,
+        "holdouts": holdouts_report,
+        "mutation": mutation_report,
     }
 
     job_dir = job_root / "factory" / "jobs" / args.job
