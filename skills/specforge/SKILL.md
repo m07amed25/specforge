@@ -1,7 +1,7 @@
 ---
 name: specforge
 description: Agent-agnostic Spec Kit-powered visual software factory orchestrator covering the full software engineering lifecycle. Supports multi-track workflows (feature SDD, root-cause bugfix, behavior-preserving refactor, quick hotfix), parallel independent reviews (Security, UX, UI, Code, plus optional QA, Perf, Data, DevOps roles) with a programmatic WAIT FOR ALL barrier, deterministic verification checks & safety guardrails (secrets, protected paths, merge-conflict dry-run), bounded rework, independent approval, local merge or Pull Request delivery, release changelog generation, repo doctor/onboarding, institutional lessons memory, and a live single-file HTML dashboard.
-argument-hint: "<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> [reason] | resume <id> | onboard | doctor | release [since] | status"
+argument-hint: "init | <feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> [reason] | resume <id> | onboard | doctor | release [since] | status"
 compatibility: Requires Git, Python 3, and GitHub Spec Kit (.specify/ initialized in the target repository for full SDD features)
 metadata:
   standard: agentskills.io
@@ -65,12 +65,12 @@ Full board schema, `factory/config.json`, job profiles, and recovery rules live 
    python3 "<SKILL_DIR>/scripts/init_factory.py" --target . || python "<SKILL_DIR>/scripts/init_factory.py" --target .
    ```
    Use the returned `python` path (`<PY>`) for all subsequent script calls.
-   - Non-destructively creates `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, and `factory/README.md` if missing.
+   - Non-destructively creates `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, `factory/README.md`, and `.impeccable.md` (when `config.impeccable.enabled` and `autoScaffold` are true) if missing.
    - Surfaces any `config.warning` if `factory/config.json` is malformed — STOP and report to the user if `config.warning` is set.
-   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`), `git`, `speckit`, `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
+   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`, `impeccable`), `git`, `speckit`, `impeccable` (`installed`, `skillLocations`, `contextFile`, `contextExists`, `installCommand`, `initCommand`), `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
 2. **Verify Prerequisites (Automatic on Every & First Run)**:
    - Inspect `prerequisites`:
-     - If `prerequisites.ok` is `false` (missing required `python`, `git`, `gitRepo`, or `prCli` when `deliveryMode == "pr"`): **STOP immediately**, print each failing check's `label`, `detail`, and `fix` command from `prerequisites.checks`, and tell the user they can re-verify anytime with `python3 "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs`.
+     - If `prerequisites.ok` is `false` (missing required `python`, `git`, `gitRepo`, or `prCli` when `deliveryMode == "pr"`): **except for the `init` command** (which proceeds directly to Workflow K to resolve missing `gitRepo`/`speckit`/`impeccable`), **STOP immediately**, print each failing check's `label`, `detail`, and `fix` command from `prerequisites.checks`, and tell the user they can re-verify anytime with `python3 "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs`.
      - For full feature jobs (`type == "feature"`): if `prerequisites.featureReady` is `false` (`speckit.installed` is `false`), **STOP** and show the `speckit` check's `fix` command (`specify init --here --integration <agent>`), noting that `fix`, `refactor`, and `quick` tracks work without Spec Kit.
      - On **first-time bootstrap** (`created` is non-empty), concisely summarize the `prerequisites` checklist (and any `warnings`) in your opening status so the user immediately sees their environment readiness after installation.
    - If `board.valid` is `false`: STOP and report the JSON error in `factory/board.json` without overwriting it.
@@ -85,6 +85,7 @@ Parse the user's arguments after invoking `/specforge`:
 
 | Command | Workflow |
 |---|---|
+| `init` | [Workflow K: Full Init — Detect & Install Everything](#workflow-k-full-init--detect--install-everything) |
 | `<feature description>` | [Workflow A: Full SDD Feature Job](#workflow-a-new-feature-job) (`--type feature`) |
 | `fix <bug description or stack trace>` | [Workflow E: Root-Cause Bugfix Track](#workflow-e-root-cause-bugfix-track) (`--type bugfix`) |
 | `refactor <scope>` | [Workflow F: Behavior-Preserving Refactor Track](#workflow-f-behavior-preserving-refactor-track) (`--type refactor`) |
@@ -143,7 +144,7 @@ Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), provi
 
 ### Step 3: Implementation (`builder-<JOB_ID>`) & Programmatic Checks
 1. Transition board: `board.py transition --target . --job "<JOB_ID>" --stage implementing --sdd-phase implement`
-2. Spawn/run **Builder** (`references/roles/builder.md`, named `builder-<JOB_ID>`) with `SPECIFY_FEATURE_DIRECTORY=specs/<JOB_ID>`, branch/worktree, `specs/<JOB_ID>/`, constitution, `factory/lessons.md`, and output `factory/jobs/<JOB_ID>/build.md`.
+2. Spawn/run **Builder** (`references/roles/builder.md`, named `builder-<JOB_ID>`) with `SPECIFY_FEATURE_DIRECTORY=specs/<JOB_ID>`, branch/worktree, `specs/<JOB_ID>/`, constitution, `factory/lessons.md`, `.impeccable.md` (when present for UI/UX guidance), and output `factory/jobs/<JOB_ID>/build.md`.
 3. Run deterministic checks & safety guardrails:
    ```bash
    "<PY>" "<SKILL_DIR>/scripts/run_checks.py" --target . --job "<JOB_ID>" --auto
@@ -158,7 +159,7 @@ Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), provi
 Let `<ROUND>` = `1` (incremented on rework).
 1. Start round atomically: `board.py start-round --target . --job "<JOB_ID>" --round <ROUND>`
    - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis).
-2. Launch all `effectiveRoles` reviewers in parallel using `references/roles/reviewer-<role>.md` (passing `specs/`, `build.md`, `checks.md` including the Blast-Radius Impact section, `rca.md` if present, `lessons.md`, and read-only git diff):
+2. Launch all `effectiveRoles` reviewers in parallel using `references/roles/reviewer-<role>.md` (passing `specs/`, `build.md`, `checks.md` including the Blast-Radius Impact section, `rca.md` if present, `lessons.md`, `.impeccable.md` when present for `reviewer-ui` / `reviewer-ux`, and read-only git diff):
    - Each reviewer writes exclusively to `factory/jobs/<JOB_ID>/round-<ROUND>/review-<role>.md`.
 3. Run the programmatic WAIT FOR ALL barrier:
    ```bash
@@ -294,3 +295,29 @@ For small, well-scoped chores, config tweaks, or urgent hotfixes:
    "<PY>" "<SKILL_DIR>/scripts/board.py" changelog --target . [--since "<YYYY-MM-DD>"] [--write CHANGELOG.md]
    ```
 2. Present grouped release notes (`Features`, `Bug Fixes`, `Refactors`, `Quick Changes`) with linked job IDs, issues, PRs, and any rollback notes from `decision.md` / `rca.md`.
+
+## Workflow K: Full Init — Detect & Install Everything (`init`)
+
+Use `/specforge init` as the single starting command in any repository to detect the environment, scaffold all factory & UI/UX files, and install missing prerequisites end-to-end:
+
+1. **Bootstrap & Full Detection**:
+   ```bash
+   "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --doctor --init-constitution
+   ```
+   This non-destructively creates `factory/` (`board.json`, `dashboard.html`, `backlog.md`, `lessons.md`, `README.md`), `.impeccable.md`, and `.specify/memory/constitution.md`, and reports `prerequisites`, `git`, `speckit`, `impeccable`, and `doctor`.
+2. **Install & Configure Every Missing Component** (inspect `prerequisites.checks` and `impeccable` from step 1):
+   - **Git repo / initial commit**: If `git.isRepo` is `false` or `git.hasCommits` is `false`, initialize Git (`git init -b main` and initial commit, confirming with the user if existing files are uncommitted).
+   - **GitHub Spec Kit (`.specify/`)**: If `speckit.installed` is `false`, install `specify-cli` if missing (`uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`) and initialize it (`specify init --here --integration <detected-agent>`).
+   - **Impeccable UI/UX (`pbakaus/impeccable`)**: If `impeccable.enabled` is `true` and `impeccable.installed` is `false`, run:
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --install-impeccable
+     ```
+     (which runs `npx skills add pbakaus/impeccable`). Then guide/run `/impeccable init` so `.impeccable.md` is tailored to the project's users, brand personality, palette, and typography.
+   - **Factory Config (`factory/config.json`)**: If `factory/config.json` does not exist, generate it with the auto-discovered `doctor.detectedChecks` (`lint`, `typecheck`, `test`, `build`), `impeccable` defaults (`enabled: true`, `autoScaffold: true`, `contextFile: ".impeccable.md"`), and stack-appropriate specialist roles.
+3. **Final Verification & Handoff**:
+   - Re-run:
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs
+     "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --check-only --doctor
+     ```
+   - Report the final prerequisites checklist, Impeccable status, Agent Readiness Score (`doctor.score / 100`), any remaining manual action items, and how to open the live dashboard (`"<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target .`).

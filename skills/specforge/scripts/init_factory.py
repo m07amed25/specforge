@@ -66,9 +66,20 @@ DEFAULT_BUDGETS: dict = {
     "haltOnExceed": True,
 }
 
+DEFAULT_IMPECCABLE: dict = {
+    "enabled": True,
+    "autoScaffold": True,
+    "contextFile": ".impeccable.md",
+    "requireForUi": False,
+}
+
+IMPECCABLE_INSTALL_CMD = "npx skills add pbakaus/impeccable"
+IMPECCABLE_INIT_CMD = "/impeccable init"
+
 FACTORY_STATE_PREFIXES = (
     "factory/",
     ".specify/feature.json",
+    ".impeccable.md",
 )
 
 
@@ -96,9 +107,35 @@ def _parse_porcelain_path(line: str) -> str:
     return raw.replace("\\", "/")
 
 
-def is_factory_state_path(rel_path: str) -> bool:
-    norm = rel_path.replace("\\", "/").lstrip("./")
-    for prefix in FACTORY_STATE_PREFIXES:
+def _sanitize_repo_relative_file(target: Path, raw_path: str) -> str | None:
+    """Validate and normalize a repo-relative file path, blocking traversal and absolute paths."""
+    cleaned = raw_path.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or cleaned in (".", "..") or cleaned.endswith("/") or cleaned.startswith("/"):
+        return None
+    if re.match(r"^[A-Za-z]:", cleaned):
+        return None
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        return None
+    norm = "/".join(parts)
+    try:
+        resolved_target = target.resolve()
+        resolved_path = (resolved_target / norm).resolve()
+        if resolved_path == resolved_target or not resolved_path.is_relative_to(resolved_target):
+            return None
+    except (OSError, ValueError):
+        return None
+    return norm
+
+
+def is_factory_state_path(rel_path: str, extra_paths: tuple[str, ...] | list[str] = ()) -> bool:
+    norm = rel_path.replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    all_prefixes = (*FACTORY_STATE_PREFIXES, *(str(p).replace("\\", "/") for p in extra_paths if p))
+    for prefix in all_prefixes:
         if prefix.endswith("/"):
             if norm.startswith(prefix):
                 return True
@@ -152,6 +189,7 @@ def load_factory_config(target: Path) -> dict:
     runtime_checks: dict = {}
     gates: dict = dict(DEFAULT_GATES)
     budgets: dict = dict(DEFAULT_BUDGETS)
+    impeccable: dict = dict(DEFAULT_IMPECCABLE)
     source = "defaults"
     warning: str | None = None
 
@@ -290,6 +328,21 @@ def load_factory_config(target: Path) -> dict:
                         budgets["warnAtPct"] = wp
                     if isinstance(raw_budgets.get("haltOnExceed"), bool):
                         budgets["haltOnExceed"] = raw_budgets["haltOnExceed"]
+                raw_imp = raw.get("impeccable")
+                if isinstance(raw_imp, dict):
+                    for bkey in ("enabled", "autoScaffold", "requireForUi"):
+                        if isinstance(raw_imp.get(bkey), bool):
+                            impeccable[bkey] = raw_imp[bkey]
+                    cf = raw_imp.get("contextFile")
+                    if isinstance(cf, str) and cf.strip():
+                        safe_cf = _sanitize_repo_relative_file(target, cf)
+                        if safe_cf is not None:
+                            impeccable["contextFile"] = safe_cf
+                        else:
+                            warning = (
+                                f"Invalid impeccable.contextFile {cf!r} in {config_path}: "
+                                "must be a repo-relative file path; falling back to '.impeccable.md'."
+                            )
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -312,10 +365,11 @@ def load_factory_config(target: Path) -> dict:
         "runtimeChecks": runtime_checks,
         "gates": gates,
         "budgets": budgets,
+        "impeccable": impeccable,
     }
 
 
-def detect_git_info(target: Path) -> dict:
+def detect_git_info(target: Path, extra_factory_paths: tuple[str, ...] | list[str] = ()) -> dict:
     rc, inside = run_git(target, "rev-parse", "--is-inside-work-tree")
     if rc != 0 or inside.lower() != "true":
         return {
@@ -346,7 +400,7 @@ def detect_git_info(target: Path) -> dict:
         if not line.strip():
             continue
         rel = _parse_porcelain_path(line)
-        if is_factory_state_path(rel):
+        if is_factory_state_path(rel, extra_paths=extra_factory_paths):
             dirty_factory_files.append(rel)
         else:
             dirty_user_files.append(rel)
@@ -516,9 +570,130 @@ def detect_project_checks(target: Path) -> dict:
     return {"detectedStacks": stacks, "detectedChecks": checks}
 
 
-def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: dict) -> dict:
+def detect_impeccable_info(
+    target: Path,
+    config_info: dict,
+    home_dir: Path | None = None,
+) -> dict:
+    """Detect Impeccable UI/UX skill installation and project design context files."""
+    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+    enabled = bool(imp_cfg.get("enabled", True))
+    context_file = str(imp_cfg.get("contextFile") or ".impeccable.md").strip().replace("\\", "/")
+
+    repo_skill_candidates = (
+        ".claude/skills/impeccable",
+        ".agents/skills/impeccable",
+        ".cursor/skills/impeccable",
+        ".gemini/skills/impeccable",
+        "skills/impeccable",
+    )
+    skill_locations: list[str] = []
+    for rel in repo_skill_candidates:
+        candidate = target / rel
+        if candidate.is_dir() or (candidate / "SKILL.md").is_file():
+            skill_locations.append(rel)
+
+    home = home_dir if home_dir is not None else Path.home()
+    home_skill_candidates = (
+        ".claude/skills/impeccable",
+        ".agents/skills/impeccable",
+        ".cursor/skills/impeccable",
+        ".gemini/skills/impeccable",
+    )
+    for rel in home_skill_candidates:
+        candidate = home / rel
+        if candidate.is_dir() or (candidate / "SKILL.md").is_file():
+            skill_locations.append(f"~/{rel}")
+
+    context_candidates: list[str] = []
+    for rel in (context_file, ".impeccable.md", "PRODUCT.md", "DESIGN.md"):
+        if rel not in context_candidates:
+            context_candidates.append(rel)
+
+    detected_context_files = [
+        rel for rel in context_candidates if (target / rel).is_file()
+    ]
+
+    return {
+        "enabled": enabled,
+        "installed": bool(skill_locations),
+        "skillLocations": skill_locations,
+        "contextFile": context_file,
+        "contextExists": bool(detected_context_files),
+        "detectedContextFiles": detected_context_files,
+        "installCommand": IMPECCABLE_INSTALL_CMD,
+        "initCommand": IMPECCABLE_INIT_CMD,
+    }
+
+
+def install_impeccable(target: Path) -> dict:
+    """Install pbakaus/impeccable via npx when explicitly requested."""
+    npx_bin = shutil.which("npx")
+    if not npx_bin:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": IMPECCABLE_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": (
+                "npx not found on PATH. Install Node.js (https://nodejs.org/) "
+                f"and run `{IMPECCABLE_INSTALL_CMD}`."
+            ),
+        }
+
+    try:
+        proc = subprocess.run(
+            [npx_bin, "--yes", "skills", "add", "pbakaus/impeccable", "-y"],
+            cwd=str(target),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        ok = proc.returncode == 0
+        return {
+            "attempted": True,
+            "ok": ok,
+            "command": IMPECCABLE_INSTALL_CMD,
+            "stdout": proc.stdout.strip(),
+            "stderr": proc.stderr.strip(),
+            "error": None if ok else (proc.stderr.strip() or f"Command exited with code {proc.returncode}"),
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": IMPECCABLE_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": f"Command timed out after 120s while running `{IMPECCABLE_INSTALL_CMD}`.",
+        }
+    except OSError as exc:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": IMPECCABLE_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": str(exc),
+        }
+
+
+def run_doctor(
+    target: Path,
+    git_info: dict,
+    speckit_info: dict,
+    config_info: dict,
+    impeccable_info: dict | None = None,
+) -> dict:
     """Assess repository agent-readiness and return actionable recommendations."""
     proj = detect_project_checks(target)
+    if impeccable_info is None:
+        impeccable_info = detect_impeccable_info(target, config_info)
     detected_checks = proj["detectedChecks"]
     effective_checks = {**detected_checks, **config_info.get("checks", {})}
 
@@ -544,6 +719,9 @@ def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: di
         "hasLintOrTypecheck": ("lint" in effective_checks) or ("typecheck" in effective_checks),
         "hasCI": has_ci,
         "configValid": config_info["warning"] is None,
+        "impeccableConfigured": bool(
+            impeccable_info.get("installed") and impeccable_info.get("contextExists")
+        ),
     }
 
     weights = {
@@ -578,6 +756,10 @@ def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: di
         recommendations.append(f"Fix `factory/config.json`: {config_info['warning']}")
     if config_info.get("deliveryMode") == "pr" and not pr_cli:
         recommendations.append("Install GitHub CLI (`gh`) or GitLab CLI (`glab`) to automate PR creation in `deliveryMode: pr`.")
+    if impeccable_info.get("enabled", True) and not impeccable_info.get("installed"):
+        recommendations.append(
+            f"Install Impeccable UI/UX skill (`{IMPECCABLE_INSTALL_CMD}`) and run `{IMPECCABLE_INIT_CMD}` to tailor `{impeccable_info.get('contextFile', '.impeccable.md')}`."
+        )
 
     return {
         "score": score,
@@ -589,6 +771,7 @@ def run_doctor(target: Path, git_info: dict, speckit_info: dict, config_info: di
         "hasAgentsDoc": has_agents_doc,
         "lessonsExists": lessons_exists,
         "prCliAvailable": pr_cli,
+        "impeccable": impeccable_info,
         "readiness": checks_status,
         "recommendations": recommendations,
     }
@@ -609,8 +792,11 @@ def detect_prerequisites(
     git_info: dict,
     speckit_info: dict,
     config_info: dict,
+    impeccable_info: dict | None = None,
 ) -> dict:
     """Check runtime and repository prerequisites and return actionable fix hints."""
+    if impeccable_info is None:
+        impeccable_info = detect_impeccable_info(target, config_info)
     checks: list[dict] = []
 
     # 1. Python runtime
@@ -739,6 +925,53 @@ def detect_prerequisites(
         }
     )
 
+    # 6. Impeccable UI/UX skill (pbakaus/impeccable)
+    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+    imp_enabled = bool(imp_cfg.get("enabled", True))
+    imp_required = bool(imp_enabled and imp_cfg.get("requireForUi", False))
+    imp_installed = bool(impeccable_info.get("installed"))
+    if not imp_enabled:
+        imp_status = "info"
+        imp_ok = True
+        imp_detail = "Disabled in factory/config.json (impeccable.enabled=false)"
+        imp_fix = None
+    elif imp_installed:
+        imp_status = "pass"
+        imp_ok = True
+        locs = ", ".join(impeccable_info.get("skillLocations") or [])
+        ctx_note = (
+            f"; context: {', '.join(impeccable_info['detectedContextFiles'])}"
+            if impeccable_info.get("detectedContextFiles")
+            else f"; run `{IMPECCABLE_INIT_CMD}` to tailor {impeccable_info.get('contextFile', '.impeccable.md')}"
+        )
+        imp_detail = f"Installed ({locs}){ctx_note}"
+        imp_fix = None
+    elif imp_required:
+        imp_status = "fail"
+        imp_ok = False
+        imp_detail = "Impeccable UI/UX skill not installed (required because impeccable.requireForUi=true)"
+        imp_fix = IMPECCABLE_INSTALL_CMD
+    else:
+        imp_status = "warn"
+        imp_ok = False
+        imp_detail = (
+            "Impeccable UI/UX skill not installed (recommended for UI/UX jobs; "
+            f"starter {impeccable_info.get('contextFile', '.impeccable.md')} scaffolded on init)"
+        )
+        imp_fix = IMPECCABLE_INSTALL_CMD
+    checks.append(
+        {
+            "id": "impeccable",
+            "label": "Impeccable UI/UX (pbakaus/impeccable)",
+            "required": imp_required,
+            "requiredFor": "ui-ux" if imp_required else "optional",
+            "ok": imp_ok,
+            "status": imp_status,
+            "detail": imp_detail,
+            "fix": imp_fix,
+        }
+    )
+
     missing_required = [c["id"] for c in checks if c["required"] and not c["ok"]]
     warnings = [c["id"] for c in checks if not c["required"] and c["status"] == "warn"]
     all_required_ok = len(missing_required) == 0
@@ -826,6 +1059,11 @@ def main() -> int:
         action="store_true",
         help="Print a human-readable prerequisites checklist (implies --check-only) and exit non-zero if any required prerequisite is missing.",
     )
+    parser.add_argument(
+        "--install-impeccable",
+        action="store_true",
+        help="Install pbakaus/impeccable via `npx skills add pbakaus/impeccable` during init.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -837,8 +1075,10 @@ def main() -> int:
     assets_dir = skill_dir / "assets"
     factory_dir = target / "factory"
 
+    config_info = load_factory_config(target)
     created: list[str] = []
     skipped: list[str] = []
+    impeccable_install: dict | None = None
 
     if not args.check_only and not args.prereqs:
         factory_dir.mkdir(parents=True, exist_ok=True)
@@ -848,6 +1088,14 @@ def main() -> int:
         copy_if_missing(assets_dir / "README.md", factory_dir / "README.md", args.force, created, skipped)
         if (assets_dir / "lessons.md").is_file():
             copy_if_missing(assets_dir / "lessons.md", factory_dir / "lessons.md", args.force, created, skipped)
+        imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+        if (
+            imp_cfg.get("enabled", True)
+            and imp_cfg.get("autoScaffold", True)
+            and (assets_dir / "impeccable.md").is_file()
+        ):
+            ctx_rel = str(imp_cfg.get("contextFile") or ".impeccable.md").strip().replace("\\", "/")
+            copy_if_missing(assets_dir / "impeccable.md", target / ctx_rel, args.force, created, skipped)
         if args.init_constitution:
             copy_if_missing(
                 assets_dir / "constitution.md",
@@ -856,11 +1104,19 @@ def main() -> int:
                 created,
                 skipped,
             )
+        if args.install_impeccable:
+            impeccable_install = install_impeccable(target)
 
-    git_info = detect_git_info(target)
+    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+    extra_factory_paths = (
+        (str(imp_cfg.get("contextFile") or ".impeccable.md"),)
+        if imp_cfg.get("enabled", True)
+        else ()
+    )
+    git_info = detect_git_info(target, extra_factory_paths=extra_factory_paths)
     speckit_info = detect_speckit_info(target)
-    config_info = load_factory_config(target)
-    prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info)
+    impeccable_info = detect_impeccable_info(target, config_info)
+    prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info, impeccable_info)
 
     if args.prereqs:
         print(format_prerequisites_report(target, prereqs_info))
@@ -879,8 +1135,12 @@ def main() -> int:
         except (OSError, json.JSONDecodeError):
             board_valid = False
 
+    overall_ok = True
+    if impeccable_install is not None and not impeccable_install.get("ok"):
+        overall_ok = False
+
     result = {
-        "ok": True,
+        "ok": overall_ok,
         "target": str(target),
         "skillDir": str(skill_dir),
         "python": sys.executable,
@@ -894,13 +1154,18 @@ def main() -> int:
         },
         "git": git_info,
         "speckit": speckit_info,
+        "impeccable": impeccable_info,
         "prerequisites": prereqs_info,
     }
+    if impeccable_install is not None:
+        result["impeccableInstall"] = impeccable_install
     if args.doctor:
-        result["doctor"] = run_doctor(target, git_info, speckit_info, config_info)
+        result["doctor"] = run_doctor(target, git_info, speckit_info, config_info, impeccable_info)
 
     print(json.dumps(result, indent=2))
-    return 0
+    if not overall_ok and impeccable_install and impeccable_install.get("error"):
+        print(f"Impeccable install failed: {impeccable_install['error']}", file=sys.stderr)
+    return 0 if overall_ok else 1
 
 
 if __name__ == "__main__":

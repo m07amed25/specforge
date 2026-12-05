@@ -242,6 +242,7 @@ class TestInitFactory(unittest.TestCase):
             self.assertIn("Fix:", proc_cli_fail.stdout)
             self.assertIn("Result: NOT READY", proc_cli_fail.stdout)
             self.assertFalse((root / "factory").exists())
+            self.assertFalse((root / ".impeccable.md").exists())
 
             # Initialize git (without Spec Kit): --prereqs exits 0 with warning for SDD feature track
             init_git_repo(root, branch="main")
@@ -251,6 +252,7 @@ class TestInitFactory(unittest.TestCase):
             self.assertIn("[WARN] GitHub Spec Kit (.specify/)", proc_cli_warn.stdout)
             self.assertIn("READY FOR NON-SDD TRACKS", proc_cli_warn.stdout)
             self.assertFalse((root / "factory").exists())
+            self.assertFalse((root / ".impeccable.md").exists())
 
             # Add .specify/: --prereqs reports full READY
             (root / ".specify").mkdir()
@@ -258,6 +260,168 @@ class TestInitFactory(unittest.TestCase):
             self.assertEqual(proc_cli_ok.returncode, 0, proc_cli_ok.stderr)
             self.assertIn("[PASS] GitHub Spec Kit (.specify/)", proc_cli_ok.stdout)
             self.assertIn("Result: READY (all required prerequisites and Spec Kit detected).", proc_cli_ok.stdout)
+
+    def test_scaffolds_impeccable_context_and_keeps_git_clean(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+
+            self.assertTrue((root / ".impeccable.md").is_file())
+            self.assertFalse(data["git"]["dirty"])
+            self.assertEqual(data["git"]["dirtyUserFiles"], [])
+            self.assertIn(".impeccable.md", data["git"]["dirtyFactoryFiles"])
+            self.assertTrue(data["impeccable"]["enabled"])
+            self.assertTrue(data["impeccable"]["contextExists"])
+            self.assertEqual(data["impeccable"]["contextFile"], ".impeccable.md")
+            self.assertEqual(data["impeccable"]["installCommand"], "npx skills add pbakaus/impeccable")
+            self.assertEqual(data["impeccable"]["initCommand"], "/impeccable init")
+
+    def test_detects_installed_impeccable_skill_and_passes_prereqs(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            skill_dir = root / ".claude" / "skills" / "impeccable"
+            skill_dir.mkdir(parents=True)
+            (skill_dir / "SKILL.md").write_text("# Impeccable\n", encoding="utf-8")
+
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+
+            self.assertTrue(data["impeccable"]["installed"])
+            self.assertFalse((root / ".impeccable.md").exists())
+            imp_check = next(c for c in data["prerequisites"]["checks"] if c["id"] == "impeccable")
+            self.assertEqual(imp_check["status"], "pass")
+            self.assertTrue(imp_check["ok"])
+
+    def test_impeccable_config_disabled_require_for_ui_and_custom_context(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            (root / "factory").mkdir()
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertFalse((root / ".impeccable.md").exists())
+            imp_check = next(c for c in data["prerequisites"]["checks"] if c["id"] == "impeccable")
+            self.assertEqual(imp_check["status"], "info")
+
+            # Custom contextFile without overwriting existing file
+            (root / "PRODUCT.md").write_text("# Custom Product\n", encoding="utf-8")
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "contextFile": "PRODUCT.md"}}),
+                encoding="utf-8",
+            )
+            proc2 = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc2.returncode, 0, proc2.stderr)
+            self.assertEqual((root / "PRODUCT.md").read_text(encoding="utf-8"), "# Custom Product\n")
+
+            # requireForUi fails prereqs when skill is not installed locally (using isolated HOME)
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "requireForUi": True}}),
+                encoding="utf-8",
+            )
+            import importlib.util
+
+            spec = importlib.util.spec_from_file_location("init_factory_mod", INIT_SCRIPT)
+            assert spec and spec.loader
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            cfg = mod.load_factory_config(root)
+            imp_info = mod.detect_impeccable_info(root, cfg, home_dir=root / "_fake_home")
+            self.assertFalse(imp_info["installed"])
+            git_info = mod.detect_git_info(root)
+            sk_info = mod.detect_speckit_info(root)
+            prereqs = mod.detect_prerequisites(root, git_info, sk_info, cfg, imp_info)
+            imp_check_req = next(c for c in prereqs["checks"] if c["id"] == "impeccable")
+            self.assertTrue(imp_check_req["required"])
+            self.assertEqual(imp_check_req["status"], "fail")
+            self.assertFalse(prereqs["ok"])
+            self.assertIn("impeccable", prereqs["missingRequired"])
+
+    def test_custom_context_file_scaffolding_stays_clean_and_blocks_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "repo"
+            root.mkdir()
+            init_git_repo(root, branch="main")
+            (root / "factory").mkdir()
+
+            # New custom contextFile inside repo: scaffolded cleanly without dirtyUserFiles
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "contextFile": "docs/DESIGN.md"}}),
+                encoding="utf-8",
+            )
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue((root / "docs" / "DESIGN.md").is_file())
+            self.assertFalse(data["git"]["dirty"])
+            self.assertEqual(data["git"]["dirtyUserFiles"], [])
+            self.assertIn("docs/DESIGN.md", data["git"]["dirtyFactoryFiles"])
+
+            # Path traversal rejected with config.warning and never written outside repo
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "contextFile": "../escaped.md"}}),
+                encoding="utf-8",
+            )
+            proc_bad = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc_bad.returncode, 0, proc_bad.stderr)
+            data_bad = json.loads(proc_bad.stdout)
+            self.assertFalse((parent / "escaped.md").exists())
+            self.assertIsNotNone(data_bad["config"]["warning"])
+            self.assertEqual(data_bad["config"]["impeccable"]["contextFile"], ".impeccable.md")
+
+    def test_install_impeccable_handles_missing_npx_timeout_and_cli_failure(self) -> None:
+        import importlib.util
+        from unittest.mock import patch
+
+        spec = importlib.util.spec_from_file_location("init_factory_mod", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            with patch.object(mod.shutil, "which", return_value=None):
+                res = mod.install_impeccable(root)
+            self.assertFalse(res["ok"])
+            self.assertTrue(res["attempted"])
+            self.assertIn("npx", res["error"])
+
+            # Timeout handled cleanly and non-interactive flags passed
+            with patch.object(mod.shutil, "which", return_value="npx"), patch.object(
+                mod.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd="npx", timeout=120),
+            ) as mock_run:
+                res_to = mod.install_impeccable(root)
+            self.assertFalse(res_to["ok"])
+            self.assertIn("timed out", res_to["error"].lower())
+            called_args = mock_run.call_args[0][0]
+            called_kwargs = mock_run.call_args[1]
+            self.assertIn("-y", called_args)
+            self.assertEqual(called_kwargs.get("stdin"), subprocess.DEVNULL)
+            self.assertEqual(called_kwargs.get("encoding"), "utf-8")
+
+            # --check-only --install-impeccable must remain read-only
+            proc_ro = run_cmd(
+                [sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only", "--install-impeccable"],
+                root,
+            )
+            self.assertEqual(proc_ro.returncode, 0, proc_ro.stderr)
+            data_ro = json.loads(proc_ro.stdout)
+            self.assertNotIn("impeccableInstall", data_ro)
+            self.assertFalse((root / ".impeccable.md").exists())
 
 
 if __name__ == "__main__":

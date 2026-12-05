@@ -172,7 +172,12 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
                 failures.append("Missing APPROVE/ESCALATE contract in approver.md")
         checks.append(f"role:{fname}")
 
-    for rel in ("skills/specforge/assets/README.md", "skills/specforge/assets/constitution.md", "skills/specforge/assets/lessons.md"):
+    for rel in (
+        "skills/specforge/assets/README.md",
+        "skills/specforge/assets/constitution.md",
+        "skills/specforge/assets/lessons.md",
+        "skills/specforge/assets/impeccable.md",
+    ):
         p = root / rel
         if not p.is_file():
             failures.append(f"Missing portable asset: {rel}")
