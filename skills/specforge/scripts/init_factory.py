@@ -45,6 +45,23 @@ DEFAULT_VERIFICATION: dict = {
     "coverageReportPath": None,
     "requireCoverageReport": False,
     "requireBugfixTddEvidence": True,
+    "requireAcSatisfaction": False,
+}
+
+DEFAULT_HOLDOUTS: dict = {
+    "enabled": False,
+    "path": "factory/holdouts",
+    "command": None,
+    "failOnMissing": False,
+    "timeout": 120,
+}
+
+DEFAULT_MUTATION: dict = {
+    "enabled": False,
+    "command": None,
+    "minDiffMutationScore": None,
+    "maxMutants": 20,
+    "timeoutPerMutant": 30,
 }
 
 DEFAULT_ARCHITECTURE_RULES: dict = {
@@ -190,6 +207,8 @@ def load_factory_config(target: Path) -> dict:
     gates: dict = dict(DEFAULT_GATES)
     budgets: dict = dict(DEFAULT_BUDGETS)
     impeccable: dict = dict(DEFAULT_IMPECCABLE)
+    holdouts: dict = dict(DEFAULT_HOLDOUTS)
+    mutation: dict = dict(DEFAULT_MUTATION)
     source = "defaults"
     warning: str | None = None
 
@@ -277,7 +296,7 @@ def load_factory_config(target: Path) -> dict:
                     cp = raw_ver.get("coverageReportPath")
                     if isinstance(cp, str) and cp.strip():
                         verification["coverageReportPath"] = cp.strip().replace("\\", "/")
-                    for bkey in ("requireCoverageReport", "requireBugfixTddEvidence"):
+                    for bkey in ("requireCoverageReport", "requireBugfixTddEvidence", "requireAcSatisfaction"):
                         if isinstance(raw_ver.get(bkey), bool):
                             verification[bkey] = raw_ver[bkey]
                 raw_arch = raw.get("architectureRules")
@@ -343,6 +362,36 @@ def load_factory_config(target: Path) -> dict:
                                 f"Invalid impeccable.contextFile {cf!r} in {config_path}: "
                                 "must be a repo-relative file path; falling back to '.impeccable.md'."
                             )
+                raw_holdouts = raw.get("holdouts")
+                if isinstance(raw_holdouts, dict):
+                    for bkey in ("enabled", "failOnMissing"):
+                        if isinstance(raw_holdouts.get(bkey), bool):
+                            holdouts[bkey] = raw_holdouts[bkey]
+                    hp = raw_holdouts.get("path")
+                    if isinstance(hp, str) and hp.strip():
+                        holdouts["path"] = hp.strip().replace("\\", "/")
+                    hc = raw_holdouts.get("command")
+                    if isinstance(hc, str) and hc.strip():
+                        holdouts["command"] = hc.strip()
+                    ht = raw_holdouts.get("timeout")
+                    if isinstance(ht, int) and not isinstance(ht, bool) and ht >= 1:
+                        holdouts["timeout"] = ht
+                raw_mut = raw.get("mutation")
+                if isinstance(raw_mut, dict):
+                    if isinstance(raw_mut.get("enabled"), bool):
+                        mutation["enabled"] = raw_mut["enabled"]
+                    mc_cmd = raw_mut.get("command")
+                    if isinstance(mc_cmd, str) and mc_cmd.strip():
+                        mutation["command"] = mc_cmd.strip()
+                    ms = raw_mut.get("minDiffMutationScore")
+                    if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 <= ms <= 100:
+                        mutation["minDiffMutationScore"] = float(ms)
+                    mm = raw_mut.get("maxMutants")
+                    if isinstance(mm, int) and not isinstance(mm, bool) and mm >= 1:
+                        mutation["maxMutants"] = mm
+                    mt = raw_mut.get("timeoutPerMutant")
+                    if isinstance(mt, int) and not isinstance(mt, bool) and mt >= 1:
+                        mutation["timeoutPerMutant"] = mt
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -366,6 +415,8 @@ def load_factory_config(target: Path) -> dict:
         "gates": gates,
         "budgets": budgets,
         "impeccable": impeccable,
+        "holdouts": holdouts,
+        "mutation": mutation,
     }
 
 
