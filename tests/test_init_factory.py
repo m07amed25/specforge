@@ -242,6 +242,7 @@ class TestInitFactory(unittest.TestCase):
             self.assertIn("Fix:", proc_cli_fail.stdout)
             self.assertIn("Result: NOT READY", proc_cli_fail.stdout)
             self.assertFalse((root / "factory").exists())
+            self.assertFalse((root / ".impeccable.md").exists())
 
             # Initialize git (without Spec Kit): --prereqs exits 0 with warning for SDD feature track
             init_git_repo(root, branch="main")
@@ -251,6 +252,7 @@ class TestInitFactory(unittest.TestCase):
             self.assertIn("[WARN] GitHub Spec Kit (.specify/)", proc_cli_warn.stdout)
             self.assertIn("READY FOR NON-SDD TRACKS", proc_cli_warn.stdout)
             self.assertFalse((root / "factory").exists())
+            self.assertFalse((root / ".impeccable.md").exists())
 
             # Add .specify/: --prereqs reports full READY
             (root / ".specify").mkdir()
@@ -327,9 +329,6 @@ class TestInitFactory(unittest.TestCase):
                 json.dumps({"impeccable": {"enabled": True, "requireForUi": True}}),
                 encoding="utf-8",
             )
-            env_isolated = {
-                "PATH": "",
-            }
             import importlib.util
 
             spec = importlib.util.spec_from_file_location("init_factory_mod", INIT_SCRIPT)
@@ -348,7 +347,40 @@ class TestInitFactory(unittest.TestCase):
             self.assertFalse(prereqs["ok"])
             self.assertIn("impeccable", prereqs["missingRequired"])
 
-    def test_install_impeccable_handles_missing_npx_cleanly(self) -> None:
+    def test_custom_context_file_scaffolding_stays_clean_and_blocks_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            root = parent / "repo"
+            root.mkdir()
+            init_git_repo(root, branch="main")
+            (root / "factory").mkdir()
+
+            # New custom contextFile inside repo: scaffolded cleanly without dirtyUserFiles
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "contextFile": "docs/DESIGN.md"}}),
+                encoding="utf-8",
+            )
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue((root / "docs" / "DESIGN.md").is_file())
+            self.assertFalse(data["git"]["dirty"])
+            self.assertEqual(data["git"]["dirtyUserFiles"], [])
+            self.assertIn("docs/DESIGN.md", data["git"]["dirtyFactoryFiles"])
+
+            # Path traversal rejected with config.warning and never written outside repo
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"impeccable": {"enabled": True, "contextFile": "../escaped.md"}}),
+                encoding="utf-8",
+            )
+            proc_bad = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            self.assertEqual(proc_bad.returncode, 0, proc_bad.stderr)
+            data_bad = json.loads(proc_bad.stdout)
+            self.assertFalse((parent / "escaped.md").exists())
+            self.assertIsNotNone(data_bad["config"]["warning"])
+            self.assertEqual(data_bad["config"]["impeccable"]["contextFile"], ".impeccable.md")
+
+    def test_install_impeccable_handles_missing_npx_timeout_and_cli_failure(self) -> None:
         import importlib.util
         from unittest.mock import patch
 
@@ -359,11 +391,37 @@ class TestInitFactory(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            init_git_repo(root, branch="main")
             with patch.object(mod.shutil, "which", return_value=None):
                 res = mod.install_impeccable(root)
             self.assertFalse(res["ok"])
             self.assertTrue(res["attempted"])
             self.assertIn("npx", res["error"])
+
+            # Timeout handled cleanly and non-interactive flags passed
+            with patch.object(mod.shutil, "which", return_value="npx"), patch.object(
+                mod.subprocess,
+                "run",
+                side_effect=subprocess.TimeoutExpired(cmd="npx", timeout=120),
+            ) as mock_run:
+                res_to = mod.install_impeccable(root)
+            self.assertFalse(res_to["ok"])
+            self.assertIn("timed out", res_to["error"].lower())
+            called_args = mock_run.call_args[0][0]
+            called_kwargs = mock_run.call_args[1]
+            self.assertIn("-y", called_args)
+            self.assertEqual(called_kwargs.get("stdin"), subprocess.DEVNULL)
+            self.assertEqual(called_kwargs.get("encoding"), "utf-8")
+
+            # --check-only --install-impeccable must remain read-only
+            proc_ro = run_cmd(
+                [sys.executable, str(INIT_SCRIPT), "--target", str(root), "--check-only", "--install-impeccable"],
+                root,
+            )
+            self.assertEqual(proc_ro.returncode, 0, proc_ro.stderr)
+            data_ro = json.loads(proc_ro.stdout)
+            self.assertNotIn("impeccableInstall", data_ro)
+            self.assertFalse((root / ".impeccable.md").exists())
 
 
 if __name__ == "__main__":

@@ -22,9 +22,9 @@ $ARGUMENTS
 3. Detect and install missing prerequisites reported in `prerequisites.checks` and `impeccable`:
    - **Git**: If `git.isRepo` or `git.hasCommits` is `false`, initialize Git and create an initial commit (confirming with the user if existing files are uncommitted).
    - **GitHub Spec Kit (`.specify/`)**: If `speckit.installed` is `false`, install `specify-cli` if needed (`uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`) and run `specify init --here --integration <detected-agent>`.
-   - **Impeccable UI/UX (`pbakaus/impeccable`)**: If `impeccable.enabled` is `true` and `impeccable.installed` is `false`, run:
+   - **Impeccable UI/UX (`pbakaus/impeccable`)**: If `impeccable.enabled` is `true` and `impeccable.installed` is `false`, run (using the resolved `python` path `<PY>` returned in step 2):
      ```bash
-     python3 "<PATH_TO_INIT_FACTORY_PY>" --target . --install-impeccable || python "<PATH_TO_INIT_FACTORY_PY>" --target . --install-impeccable
+     "<PY>" "<PATH_TO_INIT_FACTORY_PY>" --target . --install-impeccable
      ```
      Then run or guide `/impeccable init` so `.impeccable.md` is tailored to the repository's users, brand personality, and design system.
    - **Factory Config (`factory/config.json`)**: If missing, generate `factory/config.json` with auto-discovered `doctor.detectedChecks`, `impeccable` defaults, and stack-appropriate specialist roles.

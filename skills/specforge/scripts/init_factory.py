@@ -107,11 +107,35 @@ def _parse_porcelain_path(line: str) -> str:
     return raw.replace("\\", "/")
 
 
-def is_factory_state_path(rel_path: str) -> bool:
+def _sanitize_repo_relative_file(target: Path, raw_path: str) -> str | None:
+    """Validate and normalize a repo-relative file path, blocking traversal and absolute paths."""
+    cleaned = raw_path.strip().replace("\\", "/")
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if not cleaned or cleaned in (".", "..") or cleaned.endswith("/") or cleaned.startswith("/"):
+        return None
+    if re.match(r"^[A-Za-z]:", cleaned):
+        return None
+    parts = [p for p in cleaned.split("/") if p]
+    if not parts or any(p in (".", "..") for p in parts):
+        return None
+    norm = "/".join(parts)
+    try:
+        resolved_target = target.resolve()
+        resolved_path = (resolved_target / norm).resolve()
+        if resolved_path == resolved_target or not resolved_path.is_relative_to(resolved_target):
+            return None
+    except (OSError, ValueError):
+        return None
+    return norm
+
+
+def is_factory_state_path(rel_path: str, extra_paths: tuple[str, ...] | list[str] = ()) -> bool:
     norm = rel_path.replace("\\", "/")
     while norm.startswith("./"):
         norm = norm[2:]
-    for prefix in FACTORY_STATE_PREFIXES:
+    all_prefixes = (*FACTORY_STATE_PREFIXES, *(str(p).replace("\\", "/") for p in extra_paths if p))
+    for prefix in all_prefixes:
         if prefix.endswith("/"):
             if norm.startswith(prefix):
                 return True
@@ -311,7 +335,14 @@ def load_factory_config(target: Path) -> dict:
                             impeccable[bkey] = raw_imp[bkey]
                     cf = raw_imp.get("contextFile")
                     if isinstance(cf, str) and cf.strip():
-                        impeccable["contextFile"] = cf.strip().replace("\\", "/")
+                        safe_cf = _sanitize_repo_relative_file(target, cf)
+                        if safe_cf is not None:
+                            impeccable["contextFile"] = safe_cf
+                        else:
+                            warning = (
+                                f"Invalid impeccable.contextFile {cf!r} in {config_path}: "
+                                "must be a repo-relative file path; falling back to '.impeccable.md'."
+                            )
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -338,7 +369,7 @@ def load_factory_config(target: Path) -> dict:
     }
 
 
-def detect_git_info(target: Path) -> dict:
+def detect_git_info(target: Path, extra_factory_paths: tuple[str, ...] | list[str] = ()) -> dict:
     rc, inside = run_git(target, "rev-parse", "--is-inside-work-tree")
     if rc != 0 or inside.lower() != "true":
         return {
@@ -369,7 +400,7 @@ def detect_git_info(target: Path) -> dict:
         if not line.strip():
             continue
         rel = _parse_porcelain_path(line)
-        if is_factory_state_path(rel):
+        if is_factory_state_path(rel, extra_paths=extra_factory_paths):
             dirty_factory_files.append(rel)
         else:
             dirty_user_files.append(rel)
@@ -613,10 +644,14 @@ def install_impeccable(target: Path) -> dict:
 
     try:
         proc = subprocess.run(
-            [npx_bin, "--yes", "skills", "add", "pbakaus/impeccable"],
+            [npx_bin, "--yes", "skills", "add", "pbakaus/impeccable", "-y"],
             cwd=str(target),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
             check=False,
         )
         ok = proc.returncode == 0
@@ -627,6 +662,15 @@ def install_impeccable(target: Path) -> dict:
             "stdout": proc.stdout.strip(),
             "stderr": proc.stderr.strip(),
             "error": None if ok else (proc.stderr.strip() or f"Command exited with code {proc.returncode}"),
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": IMPECCABLE_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": f"Command timed out after 120s while running `{IMPECCABLE_INSTALL_CMD}`.",
         }
     except OSError as exc:
         return {
@@ -1063,7 +1107,13 @@ def main() -> int:
         if args.install_impeccable:
             impeccable_install = install_impeccable(target)
 
-    git_info = detect_git_info(target)
+    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+    extra_factory_paths = (
+        (str(imp_cfg.get("contextFile") or ".impeccable.md"),)
+        if imp_cfg.get("enabled", True)
+        else ()
+    )
+    git_info = detect_git_info(target, extra_factory_paths=extra_factory_paths)
     speckit_info = detect_speckit_info(target)
     impeccable_info = detect_impeccable_info(target, config_info)
     prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info, impeccable_info)
@@ -1085,8 +1135,12 @@ def main() -> int:
         except (OSError, json.JSONDecodeError):
             board_valid = False
 
+    overall_ok = True
+    if impeccable_install is not None and not impeccable_install.get("ok"):
+        overall_ok = False
+
     result = {
-        "ok": True,
+        "ok": overall_ok,
         "target": str(target),
         "skillDir": str(skill_dir),
         "python": sys.executable,
@@ -1109,7 +1163,9 @@ def main() -> int:
         result["doctor"] = run_doctor(target, git_info, speckit_info, config_info, impeccable_info)
 
     print(json.dumps(result, indent=2))
-    return 0
+    if not overall_ok and impeccable_install and impeccable_install.get("error"):
+        print(f"Impeccable install failed: {impeccable_install['error']}", file=sys.stderr)
+    return 0 if overall_ok else 1
 
 
 if __name__ == "__main__":
