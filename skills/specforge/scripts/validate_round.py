@@ -264,26 +264,45 @@ def inspect_round(
     }
 
 
-AC_STATUS_RE = re.compile(r"\b(SATISFIED|PARTIAL|UNMET)\b", re.IGNORECASE)
+AC_STATUS_RE = re.compile(r"^(SATISFIED|PARTIAL|UNMET)$", re.IGNORECASE)
+_MD_DECORATION_RE = re.compile(r"^[\s*_`]+|[\s*_`]+$")
+
+
+def _clean_cell(val: str) -> str:
+    return _MD_DECORATION_RE.sub("", val.strip())
 
 
 def parse_ac_satisfaction_table(section_body: str) -> dict:
     """Parse Markdown table rows from ## Acceptance Criteria Satisfaction."""
-    rows: list[dict] = []
+    raw_table_rows: list[tuple[bool, list[str]]] = []
     for raw_line in section_body.splitlines():
         line = raw_line.strip()
         if not line.startswith("|"):
             continue
-        cells = [c.strip().strip("`") for c in line.strip("|").split("|")]
+        cells = [_clean_cell(c) for c in line.strip("|").split("|")]
         if len(cells) < 2:
             continue
-        # Skip header and separator rows
-        if all(re.fullmatch(r"[:\-\s]+", c) for c in cells if c):
+        is_sep = all(re.fullmatch(r"[:\-\s]+", c) for c in cells if c)
+        raw_table_rows.append((is_sep, cells))
+
+    # Identify header rows (any row immediately preceding a |---| separator row)
+    header_indices: set[int] = set()
+    for idx, (is_sep, _cells) in enumerate(raw_table_rows):
+        if is_sep and idx > 0:
+            header_indices.add(idx - 1)
+
+    rows: list[dict] = []
+    invalid_rows = 0
+    for idx, (is_sep, cells) in enumerate(raw_table_rows):
+        if is_sep or idx in header_indices:
             continue
-        if cells[0].lower() in ("ac", "id", "ac id", "criterion"):
+        first_norm = cells[0].lower()
+        if first_norm in ("ac", "id", "ac id", "ac-id", "criterion", "criteria"):
             continue
-        status_match = AC_STATUS_RE.search(cells[-1])
+        status_cell = cells[-1]
+        status_match = AC_STATUS_RE.fullmatch(status_cell)
         if not status_match:
+            invalid_rows += 1
             continue
         status = status_match.group(1).upper()
         rows.append(
@@ -305,6 +324,7 @@ def parse_ac_satisfaction_table(section_body: str) -> dict:
         "satisfied": satisfied,
         "partial": partial,
         "unmet": unmet,
+        "invalidRows": invalid_rows,
         "scorePct": score_pct,
     }
 
@@ -385,6 +405,19 @@ def inspect_decision(
                 "reason": (
                     "decision.md APPROVE requires a non-empty '## Acceptance Criteria Satisfaction' table "
                     "(verification.requireAcSatisfaction=true)"
+                ),
+            }
+        if ac_report is not None and ac_report.get("invalidRows", 0) > 0:
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    f"decision.md contains {ac_report['invalidRows']} invalid AC Satisfaction status row(s); "
+                    "each row must be strictly SATISFIED, PARTIAL, or UNMET"
                 ),
             }
         if ac_report is not None and ac_report["unmet"] > 0:

@@ -214,6 +214,77 @@ class TestHoldoutScenariosAndIntegration(unittest.TestCase):
             self.assertTrue(checks_json["mutation"]["passed"])
             self.assertEqual(checks_json["mutation"]["score"], 100.0)
 
+            # Verify holdout failure yields exit code 2, and --skip-holdouts bypasses it
+            (repo / "logic.py").write_text(
+                "def is_adult(age):\n"
+                "    return 18 <= age < 60\n",
+                encoding="utf-8",
+            )
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "break senior holdout")
+
+            fail_proc = subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "run_checks.py"), "--target", str(repo), "--job", "001-phase1"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(fail_proc.returncode, 2)
+
+            skip_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "run_checks.py"),
+                    "--target",
+                    str(repo),
+                    "--job",
+                    "001-phase1",
+                    "--skip-holdouts",
+                    "--skip-mutation",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(skip_proc.returncode, 0)
+
+    def test_holdout_sanitizer_hides_pytest_paths_and_expands_env_vars_cross_os(self) -> None:
+        from verify_rules import _sanitize_holdout_output
+
+        pytest_out = (
+            "FAILED ../holdouts/test_secret.py::test_secret_case - AssertionError: assert 0 == 42\n"
+            "========================= 1 failed, 2 passed in 0.05s ========================="
+        )
+        sanitized = _sanitize_holdout_output(pytest_out, "")
+        self.assertNotIn("test_secret", sanitized)
+        self.assertNotIn("assert 0 == 42", sanitized)
+        self.assertIn("1 failed, 2 passed", sanitized)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            holdout_dir = base / "holdouts"
+            repo.mkdir()
+            holdout_dir.mkdir()
+            (holdout_dir / "test_env.py").write_text(
+                "import unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertTrue(True)\n",
+                encoding="utf-8",
+            )
+            rep = run_holdout_scenarios(
+                repo,
+                repo,
+                {
+                    "enabled": True,
+                    "path": str(holdout_dir),
+                    "command": f'"{sys.executable}" -m unittest discover -s "$SPECFORGE_HOLDOUT_DIR"',
+                    "failOnMissing": True,
+                },
+            )
+            self.assertTrue(rep["passed"], msg=rep)
+
 
 if __name__ == "__main__":
     unittest.main()

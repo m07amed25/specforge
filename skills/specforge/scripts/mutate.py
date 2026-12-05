@@ -47,32 +47,46 @@ BOOLOP_SWAPS: dict[type[ast.boolop], tuple[str, str]] = {
 }
 
 
-def _line_offsets(source: str) -> list[int]:
-    """Return 0-based character offset of each 1-based line start (index 0 unused)."""
+def _line_offsets_bytes(src_bytes: bytes) -> list[int]:
+    """Return 0-based UTF-8 byte offset of each 1-based line start (index 0 unused)."""
     offsets = [0, 0]
     pos = 0
-    for line in source.splitlines(keepends=True):
+    for line in src_bytes.splitlines(keepends=True):
         pos += len(line)
         offsets.append(pos)
     return offsets
 
 
-def _span_to_slice(source: str, offsets: list[int], lineno: int, col: int, end_lineno: int, end_col: int) -> tuple[int, int]:
+def _span_to_slice(offsets: list[int], lineno: int, col: int, end_lineno: int, end_col: int) -> tuple[int, int]:
     start = offsets[lineno] + col
     end = offsets[end_lineno] + end_col
     return start, end
 
 
-def _replace_first_token(segment: str, old_tok: str, new_tok: str, word_boundary: bool = False) -> str | None:
-    if word_boundary:
-        m = re.search(rf"\b{re.escape(old_tok)}\b", segment)
-        if not m:
-            return None
-        return segment[: m.start()] + new_tok + segment[m.end() :]
-    idx = segment.find(old_tok)
-    if idx < 0:
-        return None
-    return segment[:idx] + new_tok + segment[idx + len(old_tok) :]
+def _replace_first_code_token(segment: bytes, old_tok: bytes, new_tok: bytes, word_boundary: bool = False) -> bytes | None:
+    """Replace first occurrence of `old_tok` outside `# ...` Python comments."""
+    out: list[bytes] = []
+    replaced = False
+    for raw_line in segment.splitlines(keepends=True):
+        if replaced:
+            out.append(raw_line)
+            continue
+        # Split code portion from inline comment (#...)
+        hash_idx = raw_line.find(b"#")
+        code_part = raw_line[:hash_idx] if hash_idx >= 0 else raw_line
+        comment_part = raw_line[hash_idx:] if hash_idx >= 0 else b""
+        if word_boundary:
+            m = re.search(rb"\b" + re.escape(old_tok) + rb"\b", code_part)
+            if m:
+                code_part = code_part[: m.start()] + new_tok + code_part[m.end() :]
+                replaced = True
+        else:
+            idx = code_part.find(old_tok)
+            if idx >= 0:
+                code_part = code_part[:idx] + new_tok + code_part[idx + len(old_tok) :]
+                replaced = True
+        out.append(code_part + comment_part)
+    return b"".join(out) if replaced else None
 
 
 def generate_python_mutants(source: str, target_lines: set[int], max_mutants: int = 20) -> list[dict]:
@@ -84,14 +98,18 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
     except SyntaxError:
         return []
 
-    offsets = _line_offsets(source)
+    src_bytes = source.encode("utf-8")
+    offsets = _line_offsets_bytes(src_bytes)
     mutants: list[dict] = []
     seen_sources: set[str] = {source}
 
-    def _add(line: int, operator: str, original: str, mutated: str, start: int, end: int, replacement: str) -> None:
+    def _add(line: int, operator: str, original: str, mutated: str, start: int, end: int, replacement: bytes) -> None:
         if len(mutants) >= max_mutants:
             return
-        candidate = source[:start] + replacement + source[end:]
+        try:
+            candidate = (src_bytes[:start] + replacement + src_bytes[end:]).decode("utf-8")
+        except UnicodeDecodeError:
+            return
         if candidate in seen_sources:
             return
         try:
@@ -122,15 +140,14 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
         if lineno not in target_lines:
             continue
 
-        start, end = _span_to_slice(source, offsets, lineno, col, end_lineno, end_col)
-        segment = source[start:end]
+        start, end = _span_to_slice(offsets, lineno, col, end_lineno, end_col)
+        segment = src_bytes[start:end]
 
         if isinstance(node, ast.Compare) and len(node.ops) == 1:
             swap = COMPARE_SWAPS.get(type(node.ops[0]))
             if swap:
                 old_op, new_op = swap
                 left_end = _span_to_slice(
-                    source,
                     offsets,
                     node.left.lineno,
                     node.left.col_offset,
@@ -138,15 +155,14 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
                     node.left.end_col_offset or node.left.col_offset,
                 )[1]
                 right_start = _span_to_slice(
-                    source,
                     offsets,
                     node.comparators[0].lineno,
                     node.comparators[0].col_offset,
                     node.comparators[0].end_lineno or node.comparators[0].lineno,
                     node.comparators[0].end_col_offset or node.comparators[0].col_offset,
                 )[0]
-                op_slice = source[left_end:right_start]
-                replaced = _replace_first_token(op_slice, old_op, new_op)
+                op_slice = src_bytes[left_end:right_start]
+                replaced = _replace_first_code_token(op_slice, old_op.encode("utf-8"), new_op.encode("utf-8"))
                 if replaced is not None:
                     _add(lineno, "compare", old_op, new_op, left_end, right_start, replaced)
 
@@ -155,7 +171,6 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
             if swap and len(node.values) >= 2:
                 old_op, new_op = swap
                 v0_end = _span_to_slice(
-                    source,
                     offsets,
                     node.values[0].lineno,
                     node.values[0].col_offset,
@@ -163,30 +178,30 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
                     node.values[0].end_col_offset or node.values[0].col_offset,
                 )[1]
                 v1_start = _span_to_slice(
-                    source,
                     offsets,
                     node.values[1].lineno,
                     node.values[1].col_offset,
                     node.values[1].end_lineno or node.values[1].lineno,
                     node.values[1].end_col_offset or node.values[1].col_offset,
                 )[0]
-                op_slice = source[v0_end:v1_start]
-                replaced = _replace_first_token(op_slice, old_op, new_op, word_boundary=True)
+                op_slice = src_bytes[v0_end:v1_start]
+                replaced = _replace_first_code_token(
+                    op_slice, old_op.encode("utf-8"), new_op.encode("utf-8"), word_boundary=True
+                )
                 if replaced is not None:
                     _add(lineno, "boolop", old_op, new_op, v0_end, v1_start, replaced)
 
         elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
             old_val = "True" if node.value else "False"
             new_val = "False" if node.value else "True"
-            if segment == old_val:
-                _add(lineno, "boolean", old_val, new_val, start, end, new_val)
+            if segment == old_val.encode("utf-8"):
+                _add(lineno, "boolean", old_val, new_val, start, end, new_val.encode("utf-8"))
 
         elif isinstance(node, ast.BinOp):
             swap = BINOP_SWAPS.get(type(node.op))
             if swap:
                 old_op, new_op = swap
                 left_end = _span_to_slice(
-                    source,
                     offsets,
                     node.left.lineno,
                     node.left.col_offset,
@@ -194,15 +209,14 @@ def generate_python_mutants(source: str, target_lines: set[int], max_mutants: in
                     node.left.end_col_offset or node.left.col_offset,
                 )[1]
                 right_start = _span_to_slice(
-                    source,
                     offsets,
                     node.right.lineno,
                     node.right.col_offset,
                     node.right.end_lineno or node.right.lineno,
                     node.right.end_col_offset or node.right.col_offset,
                 )[0]
-                op_slice = source[left_end:right_start]
-                replaced = _replace_first_token(op_slice, old_op, new_op)
+                op_slice = src_bytes[left_end:right_start]
+                replaced = _replace_first_code_token(op_slice, old_op.encode("utf-8"), new_op.encode("utf-8"))
                 if replaced is not None:
                     _add(lineno, "binop", old_op, new_op, left_end, right_start, replaced)
 
@@ -301,6 +315,49 @@ def run_diff_mutation(
 
     mut_env = dict(os.environ)
     mut_env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    # Verify baseline test command passes on unmutated code before mutating
+    try:
+        baseline = subprocess.run(
+            effective_cmd,
+            cwd=str(repo_dir),
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=timeout_per,
+            env=mut_env,
+            check=False,
+        )
+        if baseline.returncode != 0:
+            return {
+                "enabled": True,
+                "checked": False,
+                "passed": False,
+                "command": effective_cmd,
+                "totalMutants": 0,
+                "killed": 0,
+                "survived": 0,
+                "timedOut": 0,
+                "score": None,
+                "minScore": min_score,
+                "survivors": [],
+                "reason": f"Baseline test command failed (exit {baseline.returncode}) before mutation testing; aborting.",
+            }
+    except subprocess.TimeoutExpired:
+        return {
+            "enabled": True,
+            "checked": False,
+            "passed": False,
+            "command": effective_cmd,
+            "totalMutants": 0,
+            "killed": 0,
+            "survived": 0,
+            "timedOut": 0,
+            "score": None,
+            "minScore": min_score,
+            "survivors": [],
+            "reason": f"Baseline test command timed out after {timeout_per}s before mutation testing; aborting.",
+        }
 
     for rel_path, full_path, mutant in candidate_mutants:
         pycache_dir = full_path.parent / "__pycache__"

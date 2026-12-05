@@ -126,7 +126,10 @@ class TestDiffMutationEngine(unittest.TestCase):
             _git(root, "add", ".")
             _git(root, "commit", "-m", "feat: add check")
 
-            slow_cmd = f'"{sys.executable}" -c "import time; time.sleep(5)"'
+            slow_cmd = (
+                f'"{sys.executable}" -c '
+                '"import time, app; time.sleep(5) if app.check(0) else None"'
+            )
             report = run_diff_mutation(
                 root,
                 base_branch="main",
@@ -168,6 +171,76 @@ class TestDiffMutationEngine(unittest.TestCase):
             self.assertEqual(report["totalMutants"], 0)
             self.assertIsNone(report["score"])
             self.assertTrue(report["passed"])
+
+    def test_generate_python_mutants_handles_multibyte_utf8_and_multiline_comments(self) -> None:
+        utf8_src = (
+            'def greet(a):\n'
+            '    x = "✅✅" + "a+b"\n'
+            '    return "—" == a and True\n'
+        )
+        mutants = generate_python_mutants(utf8_src, target_lines={2, 3}, max_mutants=20)
+        # Must never corrupt the string literal "a+b" into "a-b"
+        for m in mutants:
+            self.assertNotIn('"a-b"', m["source"])
+        # Line 3 has ==, and, True -> must generate mutants for all 3
+        line3_ops = {m["operator"] for m in mutants if m["line"] == 3}
+        self.assertEqual(line3_ops, {"compare", "boolop", "boolean"})
+
+        comment_src = (
+            "def f(a, b):\n"
+            "    return (\n"
+            "        a  # foo and bar\n"
+            "        and b\n"
+            "    )\n"
+        )
+        cmutants = generate_python_mutants(comment_src, target_lines={2, 3, 4}, max_mutants=10)
+        self.assertEqual(len(cmutants), 1)
+        self.assertIn("# foo and bar", cmutants[0]["source"])
+        self.assertIn("or b", cmutants[0]["source"])
+
+    def test_run_diff_mutation_aborts_when_baseline_test_command_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_repo(root)
+            _git(root, "checkout", "-b", "factory/004-broken-cmd")
+            (root / "app.py").write_text("def check(x):\n    return x > 0\n", encoding="utf-8")
+            _git(root, "add", ".")
+            _git(root, "commit", "-m", "feat: add check")
+
+            report = run_diff_mutation(
+                root,
+                base_branch="main",
+                branch_ref="HEAD",
+                test_cmd=f'"{sys.executable}" -c "import sys; sys.exit(1)"',
+                mutation_cfg={"enabled": True, "minDiffMutationScore": 80.0, "maxMutants": 5},
+            )
+            self.assertFalse(report["checked"])
+            self.assertFalse(report["passed"])
+            self.assertIsNone(report["score"])
+            self.assertIn("baseline", report["reason"].lower())
+
+    def test_run_diff_mutation_skips_deleted_and_binary_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_repo(root)
+            (root / "old.py").write_text("x = 1 + 2\n", encoding="utf-8")
+            _git(root, "add", ".")
+            _git(root, "commit", "-m", "add old.py")
+            _git(root, "checkout", "-b", "factory/005-edge")
+            (root / "old.py").unlink()
+            (root / "bin.py").write_bytes(b"\xff\xfe\x00\x01")
+            _git(root, "add", "-A")
+            _git(root, "commit", "-m", "delete old and add binary")
+
+            report = run_diff_mutation(
+                root,
+                base_branch="main",
+                branch_ref="HEAD",
+                test_cmd=f'"{sys.executable}" -c "pass"',
+                mutation_cfg={"enabled": True, "maxMutants": 5},
+            )
+            self.assertTrue(report["passed"])
+            self.assertEqual(report["totalMutants"], 0)
 
 
 if __name__ == "__main__":

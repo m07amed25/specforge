@@ -127,6 +127,55 @@ class TestAcSatisfactionRubric(unittest.TestCase):
             self.assertEqual(res["decision"], "ESCALATE")
             self.assertEqual(res["acSatisfaction"]["unmet"], 1)
 
+    def test_ac_table_rejects_not_satisfied_unrecognized_status_and_header_variants(self) -> None:
+        tricky_table = """
+## Acceptance Criteria Satisfaction
+
+| **AC-ID** | Requirement | Evidence | Status (SATISFIED/PARTIAL/UNMET) |
+|---|---|---|---|
+| AC-1 | Token validation | test | NOT SATISFIED |
+| AC-2 | Rate limiting | test | PENDING |
+| AC-3 | Audit log | `test_audit` | **SATISFIED** |
+"""
+        parsed = parse_ac_satisfaction_table(tricky_table)
+        self.assertEqual(parsed["satisfied"], 1)
+        self.assertEqual(parsed["invalidRows"], 2)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_config(root, require_ac=True)
+            _write_decision(
+                root,
+                "006-tricky",
+                BASE_DECISION.format(verdict="APPROVE") + tricky_table,
+            )
+            res = inspect_decision(root, "006-tricky")
+            self.assertFalse(res["valid"])
+            self.assertIn("invalid", res["reason"].lower())
+
+    def test_cli_require_ac_satisfaction_flag(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _write_decision(root, "007-cli", BASE_DECISION.format(verdict="APPROVE"))
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPTS_DIR / "validate_round.py"),
+                    "--target",
+                    str(root),
+                    "--job",
+                    "007-cli",
+                    "--validate-decision",
+                    "--require-ac-satisfaction",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

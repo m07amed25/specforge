@@ -603,11 +603,11 @@ def run_runtime_checks(
 
 
 def _sanitize_holdout_output(stdout: str, stderr: str) -> str:
-    """Extract only high-level test summary lines without leaking hidden holdout source code."""
+    """Extract only aggregate test summary lines without leaking hidden holdout source/names."""
     combined = "\n".join(part for part in (stdout, stderr) if part).splitlines()
     keep: list[str] = []
     summary_re = re.compile(
-        r"^(?:Ran\s+\d+\s+test|OK\b|FAILED\b|ERROR:|FAIL:|passed|failed|\d+\s+(?:passed|failed)|AssertionError|Timeout)",
+        r"^(?:Ran\s+\d+\s+test|OK\b|FAILED\s*\(|=+\s*.*\d+\s+(?:passed|failed|error).*?=+$|Timeout\b)",
         re.IGNORECASE,
     )
     for line in combined:
@@ -689,10 +689,19 @@ def run_holdout_scenarios(
     env["SPECFORGE_JOB_ROOT"] = str(job_root.resolve())
     env["PYTHONDONTWRITEBYTECODE"] = "1"
 
+    # Expand $SPECFORGE_* placeholders cross-platform so POSIX-style commands work on Windows cmd.exe too
+    expanded_cmd = str(cmd)
+    for var_name, var_val in (
+        ("SPECFORGE_HOLDOUT_DIR", str(holdout_path)),
+        ("SPECFORGE_JOB_ROOT", str(job_root.resolve())),
+    ):
+        expanded_cmd = expanded_cmd.replace(f"${{{var_name}}}", var_val)
+        expanded_cmd = expanded_cmd.replace(f"${var_name}", var_val)
+
     started = time.monotonic()
     try:
         proc = subprocess.run(
-            str(cmd),
+            expanded_cmd,
             cwd=str(job_root),
             shell=True,
             capture_output=True,
