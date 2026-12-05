@@ -50,6 +50,7 @@ REQUIRED_SCRIPTS = [
     "blast_radius.py",
     "verify_rules.py",
     "mutate.py",
+    "context_pack.py",
     "run_checks.py",
     "serve_dashboard.py",
     "check_integrity.py",
