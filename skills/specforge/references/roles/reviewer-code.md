@@ -48,6 +48,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected modules, tests, git diff summary, and validation output reviewed.
 
+## Falsification Checks
+- Document at least 2 concrete edge-case or failure hypotheses you actively tested or traced before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled).
+
 ## Required Corrections
 - Numbered, concrete, actionable fixes required before PASS (or "None." when PASS).
 

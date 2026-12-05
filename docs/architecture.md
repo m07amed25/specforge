@@ -114,7 +114,7 @@ SpecForge's orchestrator ([`skills/specforge/SKILL.md`](../skills/specforge/SKIL
 
 ## Zero-Dependency Python Scripts (`skills/specforge/scripts/`)
 
-All state transitions, prerequisite checks, blast-radius analysis, verification runs, diff-scoped mutation testing, review barriers, dashboard serving, and integrity checks are enforced by 9 standard-library Python 3 scripts:
+All state transitions, prerequisite checks, blast-radius analysis, verification runs, diff-scoped mutation testing, context packing, review barriers, dashboard serving, and integrity checks are enforced by 10 standard-library Python 3 scripts:
 
 | Script | Responsibility |
 |---|---|
@@ -124,6 +124,7 @@ All state transitions, prerequisite checks, blast-radius analysis, verification 
 | [`blast_radius.py`](../skills/specforge/scripts/blast_radius.py) | Deterministic diff blast-radius risk scorer (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspot analyzer, public API signature change detector, specialist auto-role router, and Spec-to-Code Traceability Matrix builder. |
 | [`verify_rules.py`](../skills/specforge/scripts/verify_rules.py) | Deterministic diff-aware coverage checker (LCOV/Cobertura), bugfix Red-to-Green TDD verifier, architectural boundary & dependency rules checker, isolated holdout scenario runner, and live UI/API runtime smoke-check runner. |
 | [`mutate.py`](../skills/specforge/scripts/mutate.py) | Zero-dependency diff-scoped AST mutation engine targeting changed non-test Python lines with guaranteed file restoration and score gating. |
+| [`context_pack.py`](../skills/specforge/scripts/context_pack.py) | Zero-dependency role-scoped Context Packer generating budget-capped AST/symbol repo-maps, 1-hop callers, path-matched lessons, holdout isolation, and blind-review slices. |
 | [`run_checks.py`](../skills/specforge/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius & traceability report, architecture/coverage/TDD/runtime/holdout/mutation verifier, and `git merge-tree` conflict dry-run. |
 | [`serve_dashboard.py`](../skills/specforge/scripts/serve_dashboard.py) | Localhost-only HTTP server with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`. |
 | [`check_integrity.py`](../skills/specforge/scripts/check_integrity.py) | Verifies template sync, Python script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, and `node --check` on dashboard JS. |

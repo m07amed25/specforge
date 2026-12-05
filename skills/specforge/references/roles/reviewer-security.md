@@ -48,6 +48,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected files, diff scope, and concrete code/test evidence reviewed.
 
+## Falsification Checks
+- Document at least 2 concrete attack/bypass hypotheses you actively tested or traced before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled).
+
 ## Required Corrections
 - Numbered, concrete, actionable fixes required before PASS (or "None." when PASS).
 
