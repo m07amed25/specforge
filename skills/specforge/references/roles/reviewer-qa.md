@@ -48,6 +48,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected test files, edge cases checked, and read-only verification commands executed.
 
+## Falsification Checks
+- Document at least 2 concrete boundary/negative-path failure hypotheses you actively checked before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled; exempt on `VERDICT: PASS (N/A)`).
+
 ## Required Corrections
 - Numbered, concrete tests or defect fixes required before PASS (or "None." when PASS).
 

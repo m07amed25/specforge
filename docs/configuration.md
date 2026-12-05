@@ -85,6 +85,24 @@ To customize reviewer roles, checks, protected paths, PR delivery, worktree isol
     "maxCostUsdPerJob": 5.0,
     "warnAtPct": 80,
     "haltOnExceed": true
+  },
+  "context": {
+    "enabled": true,
+    "budgetChars": 24000,
+    "maxCallersPerFile": 5,
+    "includeLessons": true
+  },
+  "reviewPolicy": {
+    "blindToBuildNarrative": true,
+    "requireFalsificationHypotheses": false,
+    "requireFalsificationOnHighRisk": true,
+    "minFalsificationHypotheses": 2,
+    "councilOnCritical": true
+  },
+  "modelPolicy": {
+    "builder": "default",
+    "security": "high-reasoning-alt",
+    "approver": "alt-vendor"
   }
 }
 ```
@@ -111,5 +129,8 @@ To customize reviewer roles, checks, protected paths, PR delivery, worktree isol
 | `runtimeChecks` | `{}` | Live UI/API smoke commands (with console-error detection) or HTTP contract probes, plus `factory/jobs/<job-id>/evidence/` artifact indexing. |
 | `gates` | All `false` | Configurable human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`, or `--pause-after plan`) approved via `board.py approve-gate`. |
 | `budgets` | Uncapped (`warnAtPct: 80`) | Per-job token/USD caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `haltOnExceed`) tracked via `board.py record-usage` and shown on `dashboard.html`. |
+| `context` | Enabled (`budgetChars: 24000`) | Role-scoped Context Packer (`context_pack.py`) generating AST/symbol repo-maps, 1-hop callers, and path/role-matched lessons under `factory/jobs/<job-id>/context/`. |
+| `reviewPolicy` | Falsification on `HIGH`/`CRITICAL` | Anti-sycophancy controls: `blindToBuildNarrative`, `requireFalsificationHypotheses`, `requireFalsificationOnHighRisk`, `minFalsificationHypotheses`, and `councilOnCritical`. |
+| `modelPolicy` | `{}` | Optional per-role model routing hints (`builder`, `security`, `code`, `approver`, etc.) surfaced by `board.py start-round` and `context_pack.py`. |
 
 For the complete `board.json` and `config.json` schema, see [`skills/specforge/references/board-schema.md`](../skills/specforge/references/board-schema.md).

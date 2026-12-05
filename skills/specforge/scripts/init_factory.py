@@ -64,6 +64,23 @@ DEFAULT_MUTATION: dict = {
     "timeoutPerMutant": 30,
 }
 
+DEFAULT_CONTEXT: dict = {
+    "enabled": True,
+    "budgetChars": 24000,
+    "maxCallersPerFile": 5,
+    "includeLessons": True,
+}
+
+DEFAULT_REVIEW_POLICY: dict = {
+    "blindToBuildNarrative": False,
+    "requireFalsificationHypotheses": False,
+    "requireFalsificationOnHighRisk": True,
+    "minFalsificationHypotheses": 2,
+    "councilOnCritical": False,
+}
+
+DEFAULT_MODEL_POLICY: dict = {}
+
 DEFAULT_ARCHITECTURE_RULES: dict = {
     "forbiddenImports": [],
     "forbiddenDependencies": [],
@@ -107,6 +124,8 @@ def run_git(target: Path, *args: str) -> tuple[int, str]:
             cwd=str(target),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         return proc.returncode, proc.stdout.strip()
@@ -179,6 +198,25 @@ def resolve_job_profile(config: dict, job_type: str | None = "feature") -> dict:
     return {"jobType": jtype, "roles": roles, "maxRounds": max_rounds}
 
 
+def resolve_model_for_role(config: dict, role: str) -> str | None:
+    """Resolve optional model hint for a role (supports both 'security' and 'reviewer-security')."""
+    policy = config.get("modelPolicy")
+    if not isinstance(policy, dict) or not role:
+        return None
+    norm = role.strip().lower()
+    if norm in policy:
+        return policy[norm]
+    if norm.startswith("reviewer-"):
+        short = norm[len("reviewer-") :]
+        if short in policy:
+            return policy[short]
+    else:
+        prefixed = f"reviewer-{norm}"
+        if prefixed in policy:
+            return policy[prefixed]
+    return None
+
+
 def load_factory_config(target: Path) -> dict:
     """Load optional factory/config.json with safe defaults and explicit error reporting."""
     config_path = target / "factory" / "config.json"
@@ -209,6 +247,9 @@ def load_factory_config(target: Path) -> dict:
     impeccable: dict = dict(DEFAULT_IMPECCABLE)
     holdouts: dict = dict(DEFAULT_HOLDOUTS)
     mutation: dict = dict(DEFAULT_MUTATION)
+    context_cfg: dict = dict(DEFAULT_CONTEXT)
+    review_policy: dict = dict(DEFAULT_REVIEW_POLICY)
+    model_policy: dict[str, str] = dict(DEFAULT_MODEL_POLICY)
     source = "defaults"
     warning: str | None = None
 
@@ -392,6 +433,35 @@ def load_factory_config(target: Path) -> dict:
                     mt = raw_mut.get("timeoutPerMutant")
                     if isinstance(mt, int) and not isinstance(mt, bool) and mt >= 1:
                         mutation["timeoutPerMutant"] = mt
+                raw_ctx = raw.get("context")
+                if isinstance(raw_ctx, dict):
+                    for bkey in ("enabled", "includeLessons"):
+                        if isinstance(raw_ctx.get(bkey), bool):
+                            context_cfg[bkey] = raw_ctx[bkey]
+                    bc = raw_ctx.get("budgetChars")
+                    if isinstance(bc, int) and not isinstance(bc, bool) and bc >= 1000:
+                        context_cfg["budgetChars"] = bc
+                    mcf = raw_ctx.get("maxCallersPerFile")
+                    if isinstance(mcf, int) and not isinstance(mcf, bool) and mcf >= 0:
+                        context_cfg["maxCallersPerFile"] = mcf
+                raw_rp = raw.get("reviewPolicy")
+                if isinstance(raw_rp, dict):
+                    for bkey in (
+                        "blindToBuildNarrative",
+                        "requireFalsificationHypotheses",
+                        "requireFalsificationOnHighRisk",
+                        "councilOnCritical",
+                    ):
+                        if isinstance(raw_rp.get(bkey), bool):
+                            review_policy[bkey] = raw_rp[bkey]
+                    mfh = raw_rp.get("minFalsificationHypotheses")
+                    if isinstance(mfh, int) and not isinstance(mfh, bool) and mfh >= 1:
+                        review_policy["minFalsificationHypotheses"] = mfh
+                raw_mp = raw.get("modelPolicy")
+                if isinstance(raw_mp, dict):
+                    for k, v in raw_mp.items():
+                        if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
+                            model_policy[k.strip().lower()] = v.strip()
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -417,6 +487,9 @@ def load_factory_config(target: Path) -> dict:
         "impeccable": impeccable,
         "holdouts": holdouts,
         "mutation": mutation,
+        "context": context_cfg,
+        "reviewPolicy": review_policy,
+        "modelPolicy": model_policy,
     }
 
 

@@ -33,6 +33,7 @@ from init_factory import (  # noqa: E402
     detect_git_info,
     load_factory_config,
     resolve_job_profile,
+    resolve_model_for_role,
     run_git,
 )
 from validate_round import inspect_decision, inspect_round  # noqa: E402
@@ -655,6 +656,25 @@ def cmd_start_round(args: argparse.Namespace) -> int:
     _append_stage_history(job, "review", now)
     job["updatedAt"] = now
     save_board_atomic(board_path, board)
+
+    review_policy = config.get("reviewPolicy", {})
+    role_models: dict[str, str] = {}
+    for role in roles:
+        m = resolve_model_for_role(config, role)
+        if m:
+            role_models[role] = m
+
+    risk_tier = None
+    if isinstance(checks_data, dict):
+        br = checks_data.get("blastRadius")
+        if isinstance(br, dict):
+            raw_tier = br.get("tier") or br.get("riskTier")
+            if isinstance(raw_tier, str) and raw_tier.strip():
+                risk_tier = raw_tier.strip().upper()
+    council_roles: list[str] = []
+    if review_policy.get("councilOnCritical") and risk_tier == "CRITICAL":
+        council_roles = [r for r in ("security", "code") if r in roles]
+
     print(
         json.dumps(
             {
@@ -663,6 +683,9 @@ def cmd_start_round(args: argparse.Namespace) -> int:
                 "roundDir": str(round_dir),
                 "effectiveRoles": roles,
                 "autoRoutedRoles": auto_routed,
+                "roleModels": role_models,
+                "reviewPolicy": review_policy,
+                "councilRoles": council_roles,
                 "job": job,
             },
             indent=2,

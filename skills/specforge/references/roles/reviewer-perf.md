@@ -48,6 +48,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected hot paths, I/O calls, resource lifecycles, and diff scope reviewed.
 
+## Falsification Checks
+- Document at least 2 concrete scalability/concurrency/latency failure hypotheses you actively checked before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled; exempt on `VERDICT: PASS (N/A)`).
+
 ## Required Corrections
 - Numbered, concrete fixes required before PASS (or "None." when PASS).
 

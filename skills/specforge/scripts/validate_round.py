@@ -34,9 +34,53 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from init_factory import load_factory_config  # noqa: E402
 
-VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(?:\s*\(N/A\))?\s*$")
+VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(\s*\(N/A\))?\s*$")
 DECISION_RE = re.compile(r"^(APPROVE|ESCALATE)\s*$")
 FINAL_VERDICT_RE = re.compile(r"VERDICT:\s*(PASS|CHANGES)")
+
+FALSIFICATION_PLACEHOLDER_PREFIX_RE = re.compile(
+    r"^(?:tbd|n/?a|none|todo|nothing|pass|ok)\b", re.IGNORECASE
+)
+TOP_LEVEL_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.+)$")
+WORD_RE = re.compile(r"[A-Za-z0-9]{2,}")
+
+
+def count_falsification_hypotheses(section_body: str) -> int:
+    """Count distinct, meaningful, top-level hypotheses under ## Falsification Checks."""
+    if not section_body:
+        return 0
+    seen: set[str] = set()
+    for line in section_body.splitlines():
+        m = TOP_LEVEL_BULLET_RE.match(line)
+        if not m:
+            continue
+        text = m.group(1).strip().strip("`*_ .:-")
+        if not text or len(text) < 10:
+            continue
+        if FALSIFICATION_PLACEHOLDER_PREFIX_RE.match(text):
+            continue
+        words = WORD_RE.findall(text)
+        if len(words) < 2:
+            continue
+        norm_key = " ".join(w.lower() for w in words)
+        seen.add(norm_key)
+    return len(seen)
+
+
+def _load_job_risk_tier(artifact_root: Path, target: Path, job_id: str) -> str | None:
+    for root in (artifact_root, target):
+        checks_path = root / "factory" / "jobs" / job_id / "checks.json"
+        if checks_path.is_file():
+            try:
+                data = json.loads(checks_path.read_text(encoding="utf-8-sig"))
+                br = data.get("blastRadius")
+                if isinstance(br, dict):
+                    tier = br.get("tier") or br.get("riskTier")
+                    if isinstance(tier, str) and tier.strip():
+                        return tier.strip().upper()
+            except (OSError, json.JSONDecodeError):
+                pass
+    return None
 
 REQUIRED_REVIEW_SECTIONS = (
     "summary",
@@ -132,12 +176,23 @@ def inspect_round(
     branch: str | None = None,
     roles_override: list[str] | None = None,
     max_rounds_override: int | None = None,
+    require_falsification: bool | None = None,
 ) -> dict:
     config = load_factory_config(target)
     roles: list[str] = list(roles_override) if roles_override else list(config["roles"])
     max_rounds: int = int(max_rounds_override) if max_rounds_override else int(config["maxRounds"])
+    review_policy = config.get("reviewPolicy", {})
+    min_hypotheses = int(review_policy.get("minFalsificationHypotheses") or 2)
 
     artifact_root = _resolve_artifact_root(target, worktree_path)
+    risk_tier = _load_job_risk_tier(artifact_root, target, job_id)
+    if require_falsification is not None:
+        falsification_required = bool(require_falsification)
+    else:
+        falsification_required = bool(review_policy.get("requireFalsificationHypotheses", False)) or (
+            bool(review_policy.get("requireFalsificationOnHighRisk", True))
+            and risk_tier in ("HIGH", "CRITICAL")
+        )
     round_dir = artifact_root / "factory" / "jobs" / job_id / f"round-{round_num}"
     if not round_dir.is_dir() and artifact_root != target:
         fallback_dir = target / "factory" / "jobs" / job_id / f"round-{round_num}"
@@ -180,6 +235,7 @@ def inspect_round(
             continue
 
         verdict = match.group(1)
+        is_na = bool(match.group(2))
         sections = _extract_sections(lines)
         missing_sections = [
             sec for sec in REQUIRED_REVIEW_SECTIONS if not sections.get(sec)
@@ -227,6 +283,24 @@ def inspect_round(
             verdicts[role] = "invalid"
             continue
 
+        if falsification_required and verdict == "PASS" and not is_na:
+            fals_body = sections.get("falsification checks", "")
+            hyp_count = count_falsification_hypotheses(fals_body)
+            if hyp_count < min_hypotheses:
+                invalid.append(
+                    {
+                        "role": role,
+                        "file": str(review_file),
+                        "firstLine": first_line,
+                        "reason": (
+                            f"Falsification-first review barrier failed: '## Falsification Checks' must list "
+                            f"at least {min_hypotheses} concrete failure hypotheses tested (found {hyp_count})"
+                        ),
+                    }
+                )
+                verdicts[role] = "invalid"
+                continue
+
         if latest_commit_ts is not None:
             file_mtime = review_file.stat().st_mtime
             if file_mtime < latest_commit_ts - 2:
@@ -260,6 +334,8 @@ def inspect_round(
         "missing": missing,
         "invalid": invalid,
         "stale": stale,
+        "falsificationRequired": falsification_required,
+        "riskTier": risk_tier,
         "nextAction": next_action,
     }
 
@@ -485,6 +561,11 @@ def main() -> int:
         action="store_true",
         help="Require a populated ## Acceptance Criteria Satisfaction table with zero UNMET rows for APPROVE.",
     )
+    parser.add_argument(
+        "--require-falsification",
+        action="store_true",
+        help="Require ## Falsification Checks with concrete hypotheses on PASS reviews.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -518,6 +599,7 @@ def main() -> int:
         worktree_path=args.worktree_path,
         branch=args.branch,
         roles_override=roles_override,
+        require_falsification=True if args.require_falsification else None,
     )
     print(json.dumps(report, indent=2))
     return 0 if report["complete"] else 2
