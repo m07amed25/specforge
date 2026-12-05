@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import subprocess
 import sys
@@ -298,7 +299,17 @@ def run_diff_mutation(
     timed_out = 0
     survivors: list[dict] = []
 
+    mut_env = dict(os.environ)
+    mut_env["PYTHONDONTWRITEBYTECODE"] = "1"
+
     for rel_path, full_path, mutant in candidate_mutants:
+        pycache_dir = full_path.parent / "__pycache__"
+        if pycache_dir.is_dir():
+            for pyc in pycache_dir.glob(f"{full_path.stem}.*.pyc"):
+                try:
+                    pyc.unlink()
+                except OSError:
+                    pass
         original_bytes = full_path.read_bytes()
         try:
             full_path.write_text(mutant["source"], encoding="utf-8")
@@ -310,6 +321,7 @@ def run_diff_mutation(
                     capture_output=True,
                     text=True,
                     timeout=timeout_per,
+                    env=mut_env,
                     check=False,
                 )
                 if proc.returncode != 0:
