@@ -1,5 +1,12 @@
 {
   "skills": {
+    "social-media-designer": {
+      "commit": "f642a05f9ce0df08ab347a0ae73ccf82c75b434f",
+      "computedHash": "06dadfa2cfd19a2b32e82badb8424394798ac42fd95bb42c0f324a1bb1e166cb",
+      "skillPath": ".agent/skills/social-media-designer/SKILL.md",
+      "source": "herdiansah/Antigravity-Skills-Master",
+      "sourceType": "github"
+    },
     "specforge": {
       "commit": "69419fb96e5f0a27cdb7e071d58e6286739fdda6",
       "computedHash": "45b73683b53ccb7c963b7f85962a29212044fba2ce7cac7e7d1733e210c662a1",

@@ -31,3 +31,5 @@ coverage/
 
 # Local Claude session settings (keep .claude/skills/ and .claude/agents/ tracked)
 .claude/settings.local.json
+.agents/
+/assets/linkedin/
