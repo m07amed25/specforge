@@ -124,6 +124,8 @@ def run_git(target: Path, *args: str) -> tuple[int, str]:
             cwd=str(target),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
         )
         return proc.returncode, proc.stdout.strip()

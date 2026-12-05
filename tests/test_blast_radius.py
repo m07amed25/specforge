@@ -47,6 +47,9 @@ def write_valid_review(path: Path, verdict: str = "PASS") -> None:
         "- Reviewed all modified files and verified blast-radius impact.\n\n"
         "## Evidence & File References\n"
         "- Verified modified files and tests.\n\n"
+        "## Falsification Checks\n"
+        "- Checked caller fan-in boundaries for breaking signature regressions.\n"
+        "- Checked migration and workflow paths for destructive rollback gaps.\n\n"
         "## Findings\n"
         "- None.\n\n"
         f"## Final Verdict\nVERDICT: {verdict}\n",

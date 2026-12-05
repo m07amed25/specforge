@@ -51,6 +51,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 ## Evidence & File References
 - List inspected user flows, files, and acceptance scenarios verified.
 
+## Falsification Checks
+- Document at least 2 concrete UX/accessibility failure hypotheses you actively checked before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled; exempt on `VERDICT: PASS (N/A)`).
+
 ## Required Corrections
 - Numbered, concrete, actionable fixes required before PASS (or "None." when PASS).
 

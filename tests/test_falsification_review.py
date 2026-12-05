@@ -63,6 +63,15 @@ class TestFalsificationReviewAndModelPolicy(unittest.TestCase):
     def test_count_falsification_hypotheses_ignores_placeholders(self) -> None:
         self.assertEqual(count_falsification_hypotheses(FALSIFICATION_GOOD), 2)
         self.assertEqual(count_falsification_hypotheses(FALSIFICATION_PLACEHOLDER), 0)
+        gaming = (
+            "- TBD - verify later\n"
+            "- N/A (none needed)\n"
+            "- -----------------\n"
+            "- Checked edge cases thoroughly.\n"
+            "- Checked edge cases thoroughly.\n"
+            "  - indented sub-bullet should not count separately\n"
+        )
+        self.assertEqual(count_falsification_hypotheses(gaming), 1)
 
     def test_pass_fails_when_falsification_required_and_missing_or_placeholders(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -49,6 +49,7 @@ RUST_SYMBOL_PATTERNS: list[re.Pattern[str]] = [
 
 MAX_SYMBOLS_PER_FILE = 40
 MAX_FILE_READ_BYTES = 256 * 1024
+SAFE_ROLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
 
 def _write_atomic(path: Path, content: str) -> None:
@@ -157,26 +158,45 @@ def match_lessons(lessons_md: str, changed_files: list[str], role: str) -> list[
             path_tokens.add(stem)
 
     matched: list[str] = []
+    role_tag_re = (
+        re.compile(rf"\[[^\]]*\b(?:reviewer-)?{re.escape(role_norm)}\b[^\]]*\]", re.IGNORECASE)
+        if role_norm
+        else None
+    )
     for raw_line in lessons_md.splitlines():
         line = raw_line.strip()
         if not line.startswith(("-", "*")):
             continue
         low = line.lower()
-        role_hit = bool(role_norm and (f"[{role_norm}]" in low or f"reviewer-{role_norm}" in low))
+        role_hit = bool(role_tag_re and role_tag_re.search(low))
         path_hit = any(tok in low for tok in path_tokens)
         if role_hit or path_hit:
             matched.append(line)
     return matched[:15]
 
 
-def _is_under_holdout(rel_path: str, job_root: Path, holdout_resolved: Path | None) -> bool:
-    if holdout_resolved is None:
+def _is_under_holdout(
+    rel_path: str,
+    job_root: Path,
+    holdout_roots: list[Path],
+    holdout_rel_prefix: str | None,
+) -> bool:
+    rel_norm = rel_path.strip().replace("\\", "/").lstrip("./")
+    if holdout_rel_prefix:
+        cmp_rel = rel_norm.lower() if os.name == "nt" else rel_norm
+        cmp_pref = holdout_rel_prefix.lower() if os.name == "nt" else holdout_rel_prefix
+        if cmp_rel == cmp_pref or cmp_rel.startswith(cmp_pref + "/"):
+            return True
+    if not holdout_roots:
         return False
     try:
-        full = (job_root / rel_path).resolve()
-        return full == holdout_resolved or full.is_relative_to(holdout_resolved)
+        full = (job_root / rel_norm).resolve()
+        for hr in holdout_roots:
+            if full == hr or full.is_relative_to(hr):
+                return True
     except (OSError, ValueError):
         return False
+    return False
 
 
 def _enforce_budget(text: str, budget_chars: int) -> str:
@@ -213,8 +233,22 @@ def build_context_pack(
     review_policy = config.get("reviewPolicy", {})
     holdouts_cfg = config.get("holdouts", {})
 
+    if not bool(ctx_cfg.get("enabled", True)):
+        return {
+            "ok": True,
+            "enabled": False,
+            "jobId": job_id,
+            "branch": branch_ref,
+            "baseBranch": base_branch,
+            "changedFiles": [],
+            "callersByFile": {},
+            "repoMap": {},
+            "writtenFiles": {},
+        }
+
     budget_chars = int(ctx_cfg.get("budgetChars") or 24000)
-    max_callers = int(ctx_cfg.get("maxCallersPerFile") or 5)
+    raw_max_callers = ctx_cfg.get("maxCallersPerFile")
+    max_callers = int(raw_max_callers) if raw_max_callers is not None else 5
     include_lessons = bool(ctx_cfg.get("includeLessons", True))
     blind_review = bool(review_policy.get("blindToBuildNarrative", False))
 
@@ -226,27 +260,40 @@ def build_context_pack(
         if wt.is_dir():
             job_root = wt
 
-    holdout_resolved: Path | None = None
+    holdout_roots: list[Path] = []
+    holdout_rel_prefix: str | None = None
     raw_holdout_path = holdouts_cfg.get("path")
     if isinstance(raw_holdout_path, str) and raw_holdout_path.strip():
-        hp = Path(raw_holdout_path.strip())
-        holdout_resolved = hp.resolve() if hp.is_absolute() else (target / hp).resolve()
+        hp_str = raw_holdout_path.strip().replace("\\", "/")
+        hp = Path(hp_str)
+        if hp.is_absolute():
+            holdout_roots.append(hp.resolve())
+        else:
+            holdout_roots.append((target / hp).resolve())
+            if job_root != target:
+                holdout_roots.append((job_root / hp).resolve())
+            norm_pref = hp_str.lstrip("./").rstrip("/")
+            if norm_pref and not norm_pref.startswith(".."):
+                holdout_rel_prefix = norm_pref
 
     diff_files = _collect_diff_stats(job_root, base_branch, branch_ref)
     safe_diff_files = [
-        f for f in diff_files if not _is_under_holdout(f["path"], job_root, holdout_resolved)
+        f
+        for f in diff_files
+        if not _is_under_holdout(f["path"], job_root, holdout_roots, holdout_rel_prefix)
     ]
     changed_paths = [f["path"] for f in safe_diff_files]
 
-    fan_in = compute_reverse_fan_in(job_root, safe_diff_files)
+    fan_in = compute_reverse_fan_in(job_root, safe_diff_files) if max_callers > 0 else {"hotspots": []}
     callers_by_file: dict[str, list[str]] = {}
     all_caller_paths: list[str] = []
     for hs in fan_in.get("hotspots", []):
-        sample = [
+        filtered = [
             c
-            for c in hs.get("sampleCallers", [])[:max_callers]
-            if not _is_under_holdout(c, job_root, holdout_resolved)
+            for c in hs.get("sampleCallers", [])
+            if not _is_under_holdout(c, job_root, holdout_roots, holdout_rel_prefix)
         ]
+        sample = filtered[:max_callers]
         if sample:
             callers_by_file[hs["file"]] = sample
             for c in sample:
@@ -265,7 +312,7 @@ def build_context_pack(
         if lessons_path.is_file():
             try:
                 lessons_text = lessons_path.read_text(encoding="utf-8-sig")
-            except OSError:
+            except (OSError, UnicodeDecodeError):
                 lessons_text = ""
 
     spec_excerpt = _read_optional_excerpt(job_root / "specs" / job_id / "spec.md", max_chars=budget_chars // 3)
@@ -277,7 +324,9 @@ def build_context_pack(
     )
 
     reviewer_roles = list(roles) if roles else list(config.get("roles", []))
-    target_roles = ["builder"] + [r for r in reviewer_roles if r != "builder"]
+    target_roles = ["builder"] + [
+        r for r in reviewer_roles if r != "builder" and SAFE_ROLE_RE.fullmatch(r)
+    ]
 
     ctx_dir = job_root / "factory" / "jobs" / job_id / "context"
     written_files: dict[str, str] = {}
@@ -341,6 +390,7 @@ def build_context_pack(
 
     manifest = {
         "ok": True,
+        "enabled": True,
         "jobId": job_id,
         "branch": branch_ref,
         "baseBranch": base_branch,
@@ -355,13 +405,27 @@ def build_context_pack(
     return manifest
 
 
+def _resolve_job_meta_from_board(target: Path, job_id: str) -> tuple[str | None, str | None]:
+    board_path = target / "factory" / "board.json"
+    if not board_path.is_file():
+        return None, None
+    try:
+        board = json.loads(board_path.read_text(encoding="utf-8-sig"))
+        for job in board.get("jobs", []):
+            if job.get("id") == job_id:
+                return job.get("worktreePath"), job.get("branch")
+    except (OSError, json.JSONDecodeError):
+        pass
+    return None, None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate role-scoped context packs for a SpecForge job.")
     parser.add_argument("--target", default=".", help="Primary repository root.")
     parser.add_argument("--job", required=True, help="Factory job ID.")
     parser.add_argument("--worktree-path", help="Optional active worktree path.")
     parser.add_argument("--base-branch", help="Base branch ref (default: detected default branch).")
-    parser.add_argument("--branch", default="HEAD", help="Target branch ref (default: HEAD).")
+    parser.add_argument("--branch", help="Target branch ref (default: board branch or HEAD).")
     parser.add_argument("--roles", help="Optional comma-separated reviewer roles overriding config.json.")
     args = parser.parse_args()
 
@@ -370,17 +434,19 @@ def main() -> int:
         print(json.dumps({"ok": False, "error": f"Target directory not found: {target}"}), file=sys.stderr)
         return 1
 
+    board_wt, board_branch = _resolve_job_meta_from_board(target, args.job)
     git_info = detect_git_info(target)
     base_branch = args.base_branch or git_info.get("defaultBranch") or "main"
+    branch_ref = args.branch or board_branch or "HEAD"
     roles_override = [r.strip().lower() for r in args.roles.split(",") if r.strip()] if args.roles else None
 
     manifest = build_context_pack(
         target,
         job_id=args.job,
         base_branch=base_branch,
-        branch_ref=args.branch,
+        branch_ref=branch_ref,
         roles=roles_override,
-        worktree_path=args.worktree_path,
+        worktree_path=args.worktree_path or board_wt,
     )
     print(json.dumps(manifest, indent=2))
     return 0

@@ -76,13 +76,17 @@ class TestContextPacker(unittest.TestCase):
     def test_match_lessons_filters_by_path_and_role(self) -> None:
         lessons_md = (
             "# Lessons\n\n"
-            "- **[security] auth/jwt.py**: Always validate exp and aud claims.\n"
-            "- **[ui] src/components/Button.tsx**: Keep contrast >= 4.5:1.\n"
+            "- **[2026-12-04 | 001-auth | security]** auth/jwt.py: Always validate exp and aud claims.\n"
+            "- **[2026-12-04 | 002-ui | ui]** src/components/Button.tsx: Keep contrast >= 4.5:1.\n"
             "- **[general]**: Keep commits atomic.\n"
         )
         matched = match_lessons(lessons_md, ["src/auth/jwt.py"], role="security")
         self.assertTrue(any("validate exp" in m for m in matched))
         self.assertFalse(any("Button.tsx" in m for m in matched))
+
+        # Role-only match on canonical [YYYY-MM-DD | job | role] format with unrelated path
+        role_only = match_lessons(lessons_md, ["unrelated/foo.py"], role="security")
+        self.assertTrue(any("validate exp" in m for m in role_only))
 
     def test_build_context_pack_excludes_holdouts_and_enforces_blind_review_and_budget(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,6 +158,60 @@ class TestContextPacker(unittest.TestCase):
             self.assertIn("BLIND REVIEW", sec_md.upper())
             self.assertNotIn("TRUST_ME_PERSUASIVE_BUILDER_STORY", sec_md)
             self.assertLessEqual(len(sec_md), 2500)
+
+    def test_worktree_holdout_exclusion_disabled_mode_max_callers_zero_and_role_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            wt = base / "wt-002"
+            repo.mkdir()
+            _init_repo(repo)
+            (repo / "src").mkdir()
+            (repo / "src" / "a.py").write_text("def a(): return 1\n", encoding="utf-8")
+            (repo / "src" / "b.py").write_text("from src.a import a\ndef b(): return a()\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "base")
+
+            _git(repo, "worktree", "add", "-b", "factory/002-wt", str(wt))
+            (wt / "src" / "a.py").write_text("def a(): return 2\n", encoding="utf-8")
+            (wt / "holdouts").mkdir(parents=True, exist_ok=True)
+            (wt / "holdouts" / "hidden.py").write_text("def hidden_oracle(): return 99\n", encoding="utf-8")
+            _git(wt, "add", ".")
+            _git(wt, "commit", "-m", "feat: update a and holdout")
+
+            (repo / "factory").mkdir(parents=True, exist_ok=True)
+            (repo / "factory" / "config.json").write_text(
+                json.dumps(
+                    {
+                        "holdouts": {"enabled": True, "path": "holdouts"},
+                        "context": {"enabled": True, "maxCallersPerFile": 0},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            pack = build_context_pack(
+                repo,
+                job_id="002-wt",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["code", "../../escaped"],
+                worktree_path=str(wt),
+            )
+            self.assertNotIn("holdouts/hidden.py", pack["changedFiles"])
+            self.assertNotIn("holdouts/hidden.py", pack["repoMap"])
+            self.assertEqual(pack["callersByFile"], {})
+            self.assertNotIn("../../escaped", pack["writtenFiles"])
+            self.assertFalse((wt / "factory" / "jobs" / "002-wt" / "escaped.md").exists())
+
+            # Disabled mode returns early without writing
+            (repo / "factory" / "config.json").write_text(
+                json.dumps({"context": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            disabled = build_context_pack(repo, job_id="003-off", base_branch="main", branch_ref="HEAD")
+            self.assertFalse(disabled["enabled"])
+            self.assertFalse((repo / "factory" / "jobs" / "003-off" / "context").exists())
 
 
 if __name__ == "__main__":

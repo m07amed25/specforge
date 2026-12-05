@@ -38,26 +38,33 @@ VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(\s*\(N/A\))?\s*$")
 DECISION_RE = re.compile(r"^(APPROVE|ESCALATE)\s*$")
 FINAL_VERDICT_RE = re.compile(r"VERDICT:\s*(PASS|CHANGES)")
 
-FALSIFICATION_PLACEHOLDERS = {"tbd", "n/a", "na", "none", "todo", "-", "...", "pass", "ok"}
-BULLET_LINE_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.+)$")
+FALSIFICATION_PLACEHOLDER_PREFIX_RE = re.compile(
+    r"^(?:tbd|n/?a|none|todo|nothing|pass|ok)\b", re.IGNORECASE
+)
+TOP_LEVEL_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.+)$")
+WORD_RE = re.compile(r"[A-Za-z0-9]{2,}")
 
 
 def count_falsification_hypotheses(section_body: str) -> int:
-    """Count meaningful, non-placeholder bullet/numbered hypotheses under ## Falsification Checks."""
+    """Count distinct, meaningful, top-level hypotheses under ## Falsification Checks."""
     if not section_body:
         return 0
-    count = 0
+    seen: set[str] = set()
     for line in section_body.splitlines():
-        m = BULLET_LINE_RE.match(line)
+        m = TOP_LEVEL_BULLET_RE.match(line)
         if not m:
             continue
-        text = m.group(1).strip().strip("`*_ ")
-        if not text:
+        text = m.group(1).strip().strip("`*_ .:-")
+        if not text or len(text) < 10:
             continue
-        if text.lower() in FALSIFICATION_PLACEHOLDERS or len(text) < 10:
+        if FALSIFICATION_PLACEHOLDER_PREFIX_RE.match(text):
             continue
-        count += 1
-    return count
+        words = WORD_RE.findall(text)
+        if len(words) < 2:
+            continue
+        norm_key = " ".join(w.lower() for w in words)
+        seen.add(norm_key)
+    return len(seen)
 
 
 def _load_job_risk_tier(artifact_root: Path, target: Path, job_id: str) -> str | None:
