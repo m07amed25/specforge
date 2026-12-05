@@ -1,5 +1,5 @@
 ---
-description: "Run SpecForge (<feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> | resume <id> | onboard | doctor | release | status)"
+description: "Run SpecForge (init | <feature> | fix <bug> | refactor <scope> | quick <task> | next | approve <id> | rework <id> <note> | cancel <id> | resume <id> | onboard | doctor | release | status)"
 ---
 
 ## User Input

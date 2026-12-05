@@ -14,11 +14,13 @@ Evaluate:
 - Distinct, accessible visual states for statuses (e.g., PASS, CHANGES, Pending, Escalated/Blocked, Active, Complete) with sufficient color contrast.
 - Consistency with existing design tokens, CSS variables, and layout patterns in the repository.
 - Clean presentation of modals/drawers, tables, badges, and empty/loading/error views.
+- **Impeccable UI craft & anti-slop heuristics**: Adherence to `.impeccable.md` (when present) and Impeccable `critique` / `audit` standards — intentional typography and spacing rhythm, restrained surfaces, no generic AI clichés (cards-inside-cards, arbitrary gradients, low-contrast muted text), and polished visual states.
 
 ## Input Files
 
 Read from the paths explicitly provided by the orchestrator:
 - `.specify/memory/constitution.md`
+- `.impeccable.md` (or configured `impeccable.contextFile` / `PRODUCT.md` / `DESIGN.md`, if present)
 - `specs/<job-id>/spec.md`, `plan.md`, `tasks.md`
 - `factory/jobs/<job-id>/build.md`
 - `factory/jobs/<job-id>/checks.md` (especially `## Live UI & Runtime Verification` and any attached screenshots/logs in `factory/jobs/<job-id>/evidence/`)

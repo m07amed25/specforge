@@ -14,11 +14,13 @@ Evaluate:
 - Accessibility fundamentals: semantic structure, keyboard navigation, focus management, ARIA labels/roles, readable contrast, and non-color-only status indicators.
 - Edge-case user behavior (invalid input, missing files/data, interrupted operations, confirmation for destructive or risky actions).
 - CLI/API developer ergonomics when the feature has no graphical UI (clear usage errors, predictable flags, helpful exit messages).
+- **Impeccable UX & accessibility heuristics**: Adherence to `.impeccable.md` user personas and design principles (when present) and Impeccable `critique` / `audit` checks — frictionless user flows, clear hierarchy of actions, WCAG AA contrast/keyboard/ARIA compliance, and prioritized P0–P3 usability findings.
 
 ## Input Files
 
 Read from the paths explicitly provided by the orchestrator:
 - `.specify/memory/constitution.md`
+- `.impeccable.md` (or configured `impeccable.contextFile` / `PRODUCT.md` / `DESIGN.md`, if present)
 - `specs/<job-id>/spec.md`, `plan.md`, `tasks.md` (and optional `research.md`, `quickstart.md`, `checklists/`)
 - `factory/jobs/<job-id>/build.md`
 - `factory/jobs/<job-id>/checks.md` (especially `## Live UI & Runtime Verification` and any attached runtime evidence in `factory/jobs/<job-id>/evidence/`)
