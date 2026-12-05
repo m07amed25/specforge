@@ -114,16 +114,17 @@ SpecForge's orchestrator ([`skills/specforge/SKILL.md`](../skills/specforge/SKIL
 
 ## Zero-Dependency Python Scripts (`skills/specforge/scripts/`)
 
-All state transitions, prerequisite checks, blast-radius analysis, verification runs, review barriers, dashboard serving, and integrity checks are enforced by 8 standard-library Python 3 scripts:
+All state transitions, prerequisite checks, blast-radius analysis, verification runs, diff-scoped mutation testing, review barriers, dashboard serving, and integrity checks are enforced by 9 standard-library Python 3 scripts:
 
 | Script | Responsibility |
 |---|---|
 | [`init_factory.py`](../skills/specforge/scripts/init_factory.py) | Non-destructive `factory/` bootstrapper, `--prereqs` checklist, Git/Spec Kit/stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer. |
 | [`board.py`](../skills/specforge/scripts/board.py) | Sole-writer CLI for `factory/board.json` (atomic UTF-8 no-BOM writes, state-machine guards, auto-routed role enforcement, `CRITICAL` risk gate, `generate-pr-body`, worktree resolution, backlog, PR tracking, cancellation, changelog, crash recovery). |
-| [`validate_round.py`](../skills/specforge/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier + `--validate-decision` with branch/worktree-aware `--check-freshness`. |
+| [`validate_round.py`](../skills/specforge/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier + `--validate-decision` (with optional AC Satisfaction rubric and branch/worktree-aware `--check-freshness`). |
 | [`blast_radius.py`](../skills/specforge/scripts/blast_radius.py) | Deterministic diff blast-radius risk scorer (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspot analyzer, public API signature change detector, specialist auto-role router, and Spec-to-Code Traceability Matrix builder. |
-| [`verify_rules.py`](../skills/specforge/scripts/verify_rules.py) | Deterministic diff-aware coverage checker (LCOV/Cobertura), bugfix Red-to-Green TDD verifier, architectural boundary & dependency rules checker, and live UI/API runtime smoke-check runner. |
-| [`run_checks.py`](../skills/specforge/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius & traceability report, architecture/coverage/TDD/runtime verifier, and `git merge-tree` conflict dry-run. |
+| [`verify_rules.py`](../skills/specforge/scripts/verify_rules.py) | Deterministic diff-aware coverage checker (LCOV/Cobertura), bugfix Red-to-Green TDD verifier, architectural boundary & dependency rules checker, isolated holdout scenario runner, and live UI/API runtime smoke-check runner. |
+| [`mutate.py`](../skills/specforge/scripts/mutate.py) | Zero-dependency diff-scoped AST mutation engine targeting changed non-test Python lines with guaranteed file restoration and score gating. |
+| [`run_checks.py`](../skills/specforge/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius & traceability report, architecture/coverage/TDD/runtime/holdout/mutation verifier, and `git merge-tree` conflict dry-run. |
 | [`serve_dashboard.py`](../skills/specforge/scripts/serve_dashboard.py) | Localhost-only HTTP server with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`. |
 | [`check_integrity.py`](../skills/specforge/scripts/check_integrity.py) | Verifies template sync, Python script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, and `node --check` on dashboard JS. |
 

@@ -264,12 +264,58 @@ def inspect_round(
     }
 
 
+AC_STATUS_RE = re.compile(r"\b(SATISFIED|PARTIAL|UNMET)\b", re.IGNORECASE)
+
+
+def parse_ac_satisfaction_table(section_body: str) -> dict:
+    """Parse Markdown table rows from ## Acceptance Criteria Satisfaction."""
+    rows: list[dict] = []
+    for raw_line in section_body.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip().strip("`") for c in line.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        # Skip header and separator rows
+        if all(re.fullmatch(r"[:\-\s]+", c) for c in cells if c):
+            continue
+        if cells[0].lower() in ("ac", "id", "ac id", "criterion"):
+            continue
+        status_match = AC_STATUS_RE.search(cells[-1])
+        if not status_match:
+            continue
+        status = status_match.group(1).upper()
+        rows.append(
+            {
+                "id": cells[0],
+                "requirement": cells[1] if len(cells) > 2 else "",
+                "evidence": cells[2] if len(cells) > 3 else "",
+                "status": status,
+            }
+        )
+
+    satisfied = sum(1 for r in rows if r["status"] == "SATISFIED")
+    partial = sum(1 for r in rows if r["status"] == "PARTIAL")
+    unmet = sum(1 for r in rows if r["status"] == "UNMET")
+    total = len(rows)
+    score_pct = round(100.0 * (satisfied + 0.5 * partial) / total, 1) if total > 0 else None
+    return {
+        "rows": rows,
+        "satisfied": satisfied,
+        "partial": partial,
+        "unmet": unmet,
+        "scorePct": score_pct,
+    }
+
+
 def inspect_decision(
     target: Path,
     job_id: str,
     check_freshness: bool = False,
     worktree_path: str | None = None,
     branch: str | None = None,
+    require_ac_satisfaction: bool | None = None,
 ) -> dict:
     artifact_root = _resolve_artifact_root(target, worktree_path)
     decision_file = artifact_root / "factory" / "jobs" / job_id / "decision.md"
@@ -318,6 +364,42 @@ def inspect_decision(
             "reason": f"decision.md missing required non-empty sections: {', '.join(missing_sections)}",
         }
 
+    cfg = load_factory_config(target)
+    enforce_ac = (
+        bool(require_ac_satisfaction)
+        if require_ac_satisfaction is not None
+        else bool(cfg.get("verification", {}).get("requireAcSatisfaction", False))
+    )
+    ac_body = sections.get("acceptance criteria satisfaction", "")
+    ac_report = parse_ac_satisfaction_table(ac_body) if ac_body else None
+
+    if decision == "APPROVE":
+        if enforce_ac and (ac_report is None or len(ac_report["rows"]) == 0):
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    "decision.md APPROVE requires a non-empty '## Acceptance Criteria Satisfaction' table "
+                    "(verification.requireAcSatisfaction=true)"
+                ),
+            }
+        if ac_report is not None and ac_report["unmet"] > 0:
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    f"decision.md cannot APPROVE with {ac_report['unmet']} UNMET acceptance criterion(a)"
+                ),
+            }
+
     if check_freshness:
         effective_branch = branch or f"factory/{job_id}"
         latest_commit_ts = _latest_code_commit_epoch(
@@ -330,6 +412,7 @@ def inspect_decision(
                 "valid": False,
                 "stale": True,
                 "decision": decision,
+                "acSatisfaction": ac_report,
                 "reason": "decision.md is stale (older than latest code commit on feature branch)",
             }
 
@@ -339,6 +422,7 @@ def inspect_decision(
         "valid": True,
         "stale": False,
         "decision": decision,
+        "acSatisfaction": ac_report,
         "reason": None,
     }
 
@@ -363,6 +447,11 @@ def main() -> int:
         action="store_true",
         help="Validate factory/jobs/<job-id>/decision.md instead of a review round.",
     )
+    parser.add_argument(
+        "--require-ac-satisfaction",
+        action="store_true",
+        help="Require a populated ## Acceptance Criteria Satisfaction table with zero UNMET rows for APPROVE.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -379,6 +468,7 @@ def main() -> int:
             check_freshness=args.check_freshness,
             worktree_path=args.worktree_path,
             branch=args.branch,
+            require_ac_satisfaction=True if args.require_ac_satisfaction else None,
         )
         print(json.dumps(report, indent=2))
         return 0 if report["valid"] else 2

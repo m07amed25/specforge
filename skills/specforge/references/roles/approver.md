@@ -50,9 +50,16 @@ Concise explanation of why the job is approved for merge or escalated to a human
 - **Specification Compliance**: ...
 - **Constitution Compliance**: ...
 - **Task Completion**: ...
-- **Independent Checks Executed**: Exact commands run by the approver + exit codes + summary output
+- **Independent Checks Executed**: Exact commands run by the approver + exit codes + summary output (including holdout scenarios and diff mutation score when configured)
 - **Parallel Reviews (Round <N>)**: All configured roles PASS (verified on disk)
 - **Branch Integrity**: Branch `factory/<job-id>`, commits `<shas>`, diff stats `...`
+
+## Acceptance Criteria Satisfaction
+| AC | Requirement | Evidence | Status |
+|---|---|---|---|
+| AC-1 | <Requirement from spec.md> | <Exact test/check or runtime evidence> | SATISFIED |
+
+_(Status must be `SATISFIED`, `PARTIAL`, or `UNMET`. Any `UNMET` row blocks `APPROVE` and requires `ESCALATE`.)_
 
 ## Outstanding Risks
 - List any residual risks or state "None identified."
