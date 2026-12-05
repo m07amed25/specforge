@@ -49,6 +49,7 @@ REQUIRED_SCRIPTS = [
     "validate_round.py",
     "blast_radius.py",
     "verify_rules.py",
+    "mutate.py",
     "run_checks.py",
     "serve_dashboard.py",
     "check_integrity.py",
