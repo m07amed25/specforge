@@ -30,6 +30,7 @@ Invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 
 | Command | What It Does |
 |---|---|
+| `/specforge init` | Scaffold `factory/` + `.impeccable.md` + constitution, detect & install Git/Spec Kit/Impeccable, and configure `config.json` |
 | `/specforge <feature>` | Full Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
 | `/specforge fix <bug>` | Reproduce → `rca.md` → failing regression test first → minimal fix → review |
 | `/specforge refactor <scope>` | Characterization tests first → behavior-preserving refactor → review |
@@ -61,7 +62,8 @@ python3 skills/specforge/scripts/serve_dashboard.py --target .
 | `factory/board.json` | Durable job state — mutated **only** by the orchestrator via `scripts/board.py` |
 | `factory/backlog.md` | Markdown task queue supporting `[bugfix]`/`[refactor]`/`[quick]` & `[depends: <id>]` |
 | `factory/lessons.md` | Engineering lessons captured from rework so future jobs avoid repeat mistakes |
-| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `gates`, and `budgets` |
+| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `gates`, `budgets`, and `impeccable` |
+| `.impeccable.md` | Project design context (scaffolded on init) used by `builder`, `reviewer-ui`, and `reviewer-ux` with `pbakaus/impeccable` |
 | `factory/dashboard.html` | Self-contained HTML/CSS/JS live dashboard (zero build steps, zero external CDNs) |
 | `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `round-<N>/review-*.md`, `decision.md` |
 
