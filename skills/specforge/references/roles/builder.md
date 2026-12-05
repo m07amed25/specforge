@@ -70,6 +70,7 @@ You are the **Builder** (`builder-<job-id>`) for the Spec Kit–Powered Software
 - **FORBIDDEN**:
   - NEVER modify `factory/board.json` or `factory/backlog.md`.
   - NEVER write or edit `factory/jobs/<job-id>/round-*/review-*.md` or `factory/jobs/<job-id>/decision.md`.
+  - NEVER read, inspect, or modify configured holdout scenarios (`factory/holdouts/` or `holdouts.path` in `factory/config.json`) — holdouts are strictly isolated to prevent test reward-hacking.
   - NEVER approve your own implementation.
   - NEVER run `git merge`, `git push --force`, `git reset --hard`, or `git checkout <default-branch>`.
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import fnmatch
 import json
+import os
 import re
 import subprocess
 import sys
@@ -601,6 +602,143 @@ def run_runtime_checks(
     }
 
 
+def _sanitize_holdout_output(stdout: str, stderr: str) -> str:
+    """Extract only aggregate test summary lines without leaking hidden holdout source/names."""
+    combined = "\n".join(part for part in (stdout, stderr) if part).splitlines()
+    keep: list[str] = []
+    summary_re = re.compile(
+        r"^(?:Ran\s+\d+\s+test|OK\b|FAILED\s*\(|=+\s*.*\d+\s+(?:passed|failed|error).*?=+$|Timeout\b)",
+        re.IGNORECASE,
+    )
+    for line in combined:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if summary_re.match(stripped):
+            keep.append(stripped)
+    if not keep:
+        return "Holdout suite returned non-zero exit status (raw source output redacted)."
+    return "\n".join(keep[:20])
+
+
+def run_holdout_scenarios(
+    job_root: Path,
+    primary_root: Path,
+    holdouts_cfg: dict | None,
+    timeout: int = 120,
+) -> dict:
+    """Execute isolated holdout scenarios invisible to the Builder."""
+    cfg = holdouts_cfg or {}
+    enabled = bool(cfg.get("enabled", False))
+    raw_path = str(cfg.get("path") or "factory/holdouts").strip()
+    cmd = cfg.get("command")
+    fail_on_missing = bool(cfg.get("failOnMissing", False))
+    effective_timeout = int(cfg.get("timeout") or timeout or 120)
+
+    if not enabled:
+        return {
+            "enabled": False,
+            "checked": False,
+            "passed": True,
+            "path": raw_path,
+            "command": cmd,
+            "exitCode": None,
+            "durationMs": 0,
+            "summary": "",
+            "reason": "Holdout scenarios disabled in config.",
+        }
+
+    holdout_path = Path(raw_path)
+    if not holdout_path.is_absolute():
+        holdout_path = (primary_root / holdout_path).resolve()
+    else:
+        holdout_path = holdout_path.resolve()
+
+    if not holdout_path.exists():
+        return {
+            "enabled": True,
+            "checked": False,
+            "passed": not fail_on_missing,
+            "path": raw_path,
+            "command": cmd,
+            "exitCode": None,
+            "durationMs": 0,
+            "summary": "",
+            "reason": (
+                f"Holdout path not found: {raw_path}"
+                if fail_on_missing
+                else f"Holdout path not found ({raw_path}); skipped (failOnMissing=false)."
+            ),
+        }
+
+    if not cmd or not str(cmd).strip():
+        return {
+            "enabled": True,
+            "checked": False,
+            "passed": False,
+            "path": raw_path,
+            "command": None,
+            "exitCode": None,
+            "durationMs": 0,
+            "summary": "",
+            "reason": "Holdout scenarios enabled but no holdouts.command configured.",
+        }
+
+    env = dict(os.environ)
+    env["SPECFORGE_HOLDOUT_DIR"] = str(holdout_path)
+    env["SPECFORGE_JOB_ROOT"] = str(job_root.resolve())
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    # Expand $SPECFORGE_* placeholders cross-platform so POSIX-style commands work on Windows cmd.exe too
+    expanded_cmd = str(cmd)
+    for var_name, var_val in (
+        ("SPECFORGE_HOLDOUT_DIR", str(holdout_path)),
+        ("SPECFORGE_JOB_ROOT", str(job_root.resolve())),
+    ):
+        expanded_cmd = expanded_cmd.replace(f"${{{var_name}}}", var_val)
+        expanded_cmd = expanded_cmd.replace(f"${var_name}", var_val)
+
+    started = time.monotonic()
+    try:
+        proc = subprocess.run(
+            expanded_cmd,
+            cwd=str(job_root),
+            shell=True,
+            capture_output=True,
+            text=True,
+            timeout=effective_timeout,
+            env=env,
+            check=False,
+        )
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        passed = proc.returncode == 0
+        summary = "Holdout scenarios passed." if passed else _sanitize_holdout_output(proc.stdout, proc.stderr)
+        return {
+            "enabled": True,
+            "checked": True,
+            "passed": passed,
+            "path": raw_path,
+            "command": str(cmd),
+            "exitCode": proc.returncode,
+            "durationMs": elapsed_ms,
+            "summary": summary,
+            "reason": "Holdout scenarios passed." if passed else f"Holdout scenarios failed (exit {proc.returncode}).",
+        }
+    except subprocess.TimeoutExpired:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        return {
+            "enabled": True,
+            "checked": True,
+            "passed": False,
+            "path": raw_path,
+            "command": str(cmd),
+            "exitCode": 124,
+            "durationMs": elapsed_ms,
+            "summary": f"Holdout scenarios timed out after {effective_timeout}s.",
+            "reason": f"Holdout scenarios timed out after {effective_timeout}s.",
+        }
+
+
 def render_verification_extensions_markdown(report: dict) -> list[str]:
     """Render diff coverage, bugfix TDD, architecture rules, and runtime checks into checks.md."""
     lines: list[str] = []
@@ -661,5 +799,16 @@ def render_verification_extensions_markdown(report: dict) -> list[str]:
             lines.append("**Attached Runtime Evidence (`evidence/`):**")
             for ef in rt["evidenceFiles"]:
                 lines.append(f"- `{ef}`")
+
+    # Holdout Scenarios
+    ho = report.get("holdouts")
+    if isinstance(ho, dict) and ho.get("enabled"):
+        status = "PASS" if ho.get("passed") else "FAIL"
+        lines.extend(["", f"## Holdout Scenarios (`{status}`)", ""])
+        lines.append(f"- **Summary**: {ho.get('reason', '')}")
+        if ho.get("checked") and ho.get("durationMs") is not None:
+            lines.append(f"- **Exit Code**: `{ho.get('exitCode')}` (`{ho.get('durationMs')}ms`)")
+        if ho.get("summary") and not ho.get("passed"):
+            lines.extend(["```text", ho["summary"], "```"])
 
     return lines

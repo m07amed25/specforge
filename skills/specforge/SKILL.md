@@ -158,10 +158,14 @@ Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), provi
 ### Step 4: Parallel Reviews & Programmatic WAIT FOR ALL Barrier
 Let `<ROUND>` = `1` (incremented on rework).
 1. Start round atomically: `board.py start-round --target . --job "<JOB_ID>" --round <ROUND>`
-   - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis).
-2. Launch all `effectiveRoles` reviewers in parallel using `references/roles/reviewer-<role>.md` (passing `specs/`, `build.md`, `checks.md` including the Blast-Radius Impact section, `rca.md` if present, `lessons.md`, `.impeccable.md` when present for `reviewer-ui` / `reviewer-ux`, and read-only git diff):
+   - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis), `roleModels` (per-role `modelPolicy` routing hints), `reviewPolicy` (`blindToBuildNarrative`, `requireFalsificationHypotheses`, `councilOnCritical`), and `councilRoles`.
+2. Generate role-scoped context packs (when `context.enabled` is true):
+   ```bash
+   "<PY>" "<SKILL_DIR>/scripts/context_pack.py" --target . --job "<JOB_ID>"
+   ```
+3. Launch all `effectiveRoles` reviewers in parallel using `references/roles/reviewer-<role>.md` (passing their scoped `factory/jobs/<JOB_ID>/context/<role>.md`, `specs/`, `checks.md`, `rca.md` if present, `.impeccable.md` when present for `reviewer-ui` / `reviewer-ux`, and read-only git diff; **omit `build.md` when `reviewPolicy.blindToBuildNarrative` is `true`**, and apply `roleModels` / `councilRoles` when configured):
    - Each reviewer writes exclusively to `factory/jobs/<JOB_ID>/round-<ROUND>/review-<role>.md`.
-3. Run the programmatic WAIT FOR ALL barrier:
+4. Run the programmatic WAIT FOR ALL barrier:
    ```bash
    "<PY>" "<SKILL_DIR>/scripts/board.py" record-round --target . --job "<JOB_ID>" --round <ROUND> --check-freshness
    ```

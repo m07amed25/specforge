@@ -20,7 +20,7 @@ Evaluate:
 Read from the paths explicitly provided by the orchestrator:
 - `.specify/memory/constitution.md`
 - `specs/<job-id>/spec.md`, `plan.md`, `tasks.md` (and optional `research.md`, `data-model.md`, `contracts/`)
-- `factory/jobs/<job-id>/build.md`
+- `factory/jobs/<job-id>/build.md` _(omitted when `reviewPolicy.blindToBuildNarrative` is `true`)_
 - Relevant implementation and test files
 - Read-only Git diff (`git diff <default-branch>...HEAD`)
 
@@ -47,6 +47,9 @@ Overall highest severity observed (`None` | `LOW` | `MEDIUM` | `HIGH` | `CRITICA
 
 ## Evidence & File References
 - List inspected files, diff scope, and concrete code/test evidence reviewed.
+
+## Falsification Checks
+- Document at least 2 concrete attack/bypass hypotheses you actively tested or traced before issuing `PASS` (mandatory on `HIGH`/`CRITICAL` blast-radius jobs or when `reviewPolicy.requireFalsificationHypotheses` is enabled).
 
 ## Required Corrections
 - Numbered, concrete, actionable fixes required before PASS (or "None." when PASS).

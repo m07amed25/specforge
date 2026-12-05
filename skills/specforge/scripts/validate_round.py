@@ -34,9 +34,53 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from init_factory import load_factory_config  # noqa: E402
 
-VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(?:\s*\(N/A\))?\s*$")
+VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(\s*\(N/A\))?\s*$")
 DECISION_RE = re.compile(r"^(APPROVE|ESCALATE)\s*$")
 FINAL_VERDICT_RE = re.compile(r"VERDICT:\s*(PASS|CHANGES)")
+
+FALSIFICATION_PLACEHOLDER_PREFIX_RE = re.compile(
+    r"^(?:tbd|n/?a|none|todo|nothing|pass|ok)\b", re.IGNORECASE
+)
+TOP_LEVEL_BULLET_RE = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.+)$")
+WORD_RE = re.compile(r"[A-Za-z0-9]{2,}")
+
+
+def count_falsification_hypotheses(section_body: str) -> int:
+    """Count distinct, meaningful, top-level hypotheses under ## Falsification Checks."""
+    if not section_body:
+        return 0
+    seen: set[str] = set()
+    for line in section_body.splitlines():
+        m = TOP_LEVEL_BULLET_RE.match(line)
+        if not m:
+            continue
+        text = m.group(1).strip().strip("`*_ .:-")
+        if not text or len(text) < 10:
+            continue
+        if FALSIFICATION_PLACEHOLDER_PREFIX_RE.match(text):
+            continue
+        words = WORD_RE.findall(text)
+        if len(words) < 2:
+            continue
+        norm_key = " ".join(w.lower() for w in words)
+        seen.add(norm_key)
+    return len(seen)
+
+
+def _load_job_risk_tier(artifact_root: Path, target: Path, job_id: str) -> str | None:
+    for root in (artifact_root, target):
+        checks_path = root / "factory" / "jobs" / job_id / "checks.json"
+        if checks_path.is_file():
+            try:
+                data = json.loads(checks_path.read_text(encoding="utf-8-sig"))
+                br = data.get("blastRadius")
+                if isinstance(br, dict):
+                    tier = br.get("tier") or br.get("riskTier")
+                    if isinstance(tier, str) and tier.strip():
+                        return tier.strip().upper()
+            except (OSError, json.JSONDecodeError):
+                pass
+    return None
 
 REQUIRED_REVIEW_SECTIONS = (
     "summary",
@@ -132,12 +176,23 @@ def inspect_round(
     branch: str | None = None,
     roles_override: list[str] | None = None,
     max_rounds_override: int | None = None,
+    require_falsification: bool | None = None,
 ) -> dict:
     config = load_factory_config(target)
     roles: list[str] = list(roles_override) if roles_override else list(config["roles"])
     max_rounds: int = int(max_rounds_override) if max_rounds_override else int(config["maxRounds"])
+    review_policy = config.get("reviewPolicy", {})
+    min_hypotheses = int(review_policy.get("minFalsificationHypotheses") or 2)
 
     artifact_root = _resolve_artifact_root(target, worktree_path)
+    risk_tier = _load_job_risk_tier(artifact_root, target, job_id)
+    if require_falsification is not None:
+        falsification_required = bool(require_falsification)
+    else:
+        falsification_required = bool(review_policy.get("requireFalsificationHypotheses", False)) or (
+            bool(review_policy.get("requireFalsificationOnHighRisk", True))
+            and risk_tier in ("HIGH", "CRITICAL")
+        )
     round_dir = artifact_root / "factory" / "jobs" / job_id / f"round-{round_num}"
     if not round_dir.is_dir() and artifact_root != target:
         fallback_dir = target / "factory" / "jobs" / job_id / f"round-{round_num}"
@@ -180,6 +235,7 @@ def inspect_round(
             continue
 
         verdict = match.group(1)
+        is_na = bool(match.group(2))
         sections = _extract_sections(lines)
         missing_sections = [
             sec for sec in REQUIRED_REVIEW_SECTIONS if not sections.get(sec)
@@ -227,6 +283,24 @@ def inspect_round(
             verdicts[role] = "invalid"
             continue
 
+        if falsification_required and verdict == "PASS" and not is_na:
+            fals_body = sections.get("falsification checks", "")
+            hyp_count = count_falsification_hypotheses(fals_body)
+            if hyp_count < min_hypotheses:
+                invalid.append(
+                    {
+                        "role": role,
+                        "file": str(review_file),
+                        "firstLine": first_line,
+                        "reason": (
+                            f"Falsification-first review barrier failed: '## Falsification Checks' must list "
+                            f"at least {min_hypotheses} concrete failure hypotheses tested (found {hyp_count})"
+                        ),
+                    }
+                )
+                verdicts[role] = "invalid"
+                continue
+
         if latest_commit_ts is not None:
             file_mtime = review_file.stat().st_mtime
             if file_mtime < latest_commit_ts - 2:
@@ -260,7 +334,74 @@ def inspect_round(
         "missing": missing,
         "invalid": invalid,
         "stale": stale,
+        "falsificationRequired": falsification_required,
+        "riskTier": risk_tier,
         "nextAction": next_action,
+    }
+
+
+AC_STATUS_RE = re.compile(r"^(SATISFIED|PARTIAL|UNMET)$", re.IGNORECASE)
+_MD_DECORATION_RE = re.compile(r"^[\s*_`]+|[\s*_`]+$")
+
+
+def _clean_cell(val: str) -> str:
+    return _MD_DECORATION_RE.sub("", val.strip())
+
+
+def parse_ac_satisfaction_table(section_body: str) -> dict:
+    """Parse Markdown table rows from ## Acceptance Criteria Satisfaction."""
+    raw_table_rows: list[tuple[bool, list[str]]] = []
+    for raw_line in section_body.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|"):
+            continue
+        cells = [_clean_cell(c) for c in line.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        is_sep = all(re.fullmatch(r"[:\-\s]+", c) for c in cells if c)
+        raw_table_rows.append((is_sep, cells))
+
+    # Identify header rows (any row immediately preceding a |---| separator row)
+    header_indices: set[int] = set()
+    for idx, (is_sep, _cells) in enumerate(raw_table_rows):
+        if is_sep and idx > 0:
+            header_indices.add(idx - 1)
+
+    rows: list[dict] = []
+    invalid_rows = 0
+    for idx, (is_sep, cells) in enumerate(raw_table_rows):
+        if is_sep or idx in header_indices:
+            continue
+        first_norm = cells[0].lower()
+        if first_norm in ("ac", "id", "ac id", "ac-id", "criterion", "criteria"):
+            continue
+        status_cell = cells[-1]
+        status_match = AC_STATUS_RE.fullmatch(status_cell)
+        if not status_match:
+            invalid_rows += 1
+            continue
+        status = status_match.group(1).upper()
+        rows.append(
+            {
+                "id": cells[0],
+                "requirement": cells[1] if len(cells) > 2 else "",
+                "evidence": cells[2] if len(cells) > 3 else "",
+                "status": status,
+            }
+        )
+
+    satisfied = sum(1 for r in rows if r["status"] == "SATISFIED")
+    partial = sum(1 for r in rows if r["status"] == "PARTIAL")
+    unmet = sum(1 for r in rows if r["status"] == "UNMET")
+    total = len(rows)
+    score_pct = round(100.0 * (satisfied + 0.5 * partial) / total, 1) if total > 0 else None
+    return {
+        "rows": rows,
+        "satisfied": satisfied,
+        "partial": partial,
+        "unmet": unmet,
+        "invalidRows": invalid_rows,
+        "scorePct": score_pct,
     }
 
 
@@ -270,6 +411,7 @@ def inspect_decision(
     check_freshness: bool = False,
     worktree_path: str | None = None,
     branch: str | None = None,
+    require_ac_satisfaction: bool | None = None,
 ) -> dict:
     artifact_root = _resolve_artifact_root(target, worktree_path)
     decision_file = artifact_root / "factory" / "jobs" / job_id / "decision.md"
@@ -318,6 +460,55 @@ def inspect_decision(
             "reason": f"decision.md missing required non-empty sections: {', '.join(missing_sections)}",
         }
 
+    cfg = load_factory_config(target)
+    enforce_ac = (
+        bool(require_ac_satisfaction)
+        if require_ac_satisfaction is not None
+        else bool(cfg.get("verification", {}).get("requireAcSatisfaction", False))
+    )
+    ac_body = sections.get("acceptance criteria satisfaction", "")
+    ac_report = parse_ac_satisfaction_table(ac_body) if ac_body else None
+
+    if decision == "APPROVE":
+        if enforce_ac and (ac_report is None or len(ac_report["rows"]) == 0):
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    "decision.md APPROVE requires a non-empty '## Acceptance Criteria Satisfaction' table "
+                    "(verification.requireAcSatisfaction=true)"
+                ),
+            }
+        if ac_report is not None and ac_report.get("invalidRows", 0) > 0:
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    f"decision.md contains {ac_report['invalidRows']} invalid AC Satisfaction status row(s); "
+                    "each row must be strictly SATISFIED, PARTIAL, or UNMET"
+                ),
+            }
+        if ac_report is not None and ac_report["unmet"] > 0:
+            return {
+                "jobId": job_id,
+                "file": str(decision_file),
+                "valid": False,
+                "stale": False,
+                "decision": decision,
+                "acSatisfaction": ac_report,
+                "reason": (
+                    f"decision.md cannot APPROVE with {ac_report['unmet']} UNMET acceptance criterion(a)"
+                ),
+            }
+
     if check_freshness:
         effective_branch = branch or f"factory/{job_id}"
         latest_commit_ts = _latest_code_commit_epoch(
@@ -330,6 +521,7 @@ def inspect_decision(
                 "valid": False,
                 "stale": True,
                 "decision": decision,
+                "acSatisfaction": ac_report,
                 "reason": "decision.md is stale (older than latest code commit on feature branch)",
             }
 
@@ -339,6 +531,7 @@ def inspect_decision(
         "valid": True,
         "stale": False,
         "decision": decision,
+        "acSatisfaction": ac_report,
         "reason": None,
     }
 
@@ -363,6 +556,16 @@ def main() -> int:
         action="store_true",
         help="Validate factory/jobs/<job-id>/decision.md instead of a review round.",
     )
+    parser.add_argument(
+        "--require-ac-satisfaction",
+        action="store_true",
+        help="Require a populated ## Acceptance Criteria Satisfaction table with zero UNMET rows for APPROVE.",
+    )
+    parser.add_argument(
+        "--require-falsification",
+        action="store_true",
+        help="Require ## Falsification Checks with concrete hypotheses on PASS reviews.",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -379,6 +582,7 @@ def main() -> int:
             check_freshness=args.check_freshness,
             worktree_path=args.worktree_path,
             branch=args.branch,
+            require_ac_satisfaction=True if args.require_ac_satisfaction else None,
         )
         print(json.dumps(report, indent=2))
         return 0 if report["valid"] else 2
@@ -395,6 +599,7 @@ def main() -> int:
         worktree_path=args.worktree_path,
         branch=args.branch,
         roles_override=roles_override,
+        require_falsification=True if args.require_falsification else None,
     )
     print(json.dumps(report, indent=2))
     return 0 if report["complete"] else 2
