@@ -15,3 +15,8 @@ python -m unittest discover -s tests -v
 python skills/specforge/scripts/check_integrity.py --root .
 python skills/specforge/scripts/init_factory.py --target . --check-only --doctor
 ```
+
+## Additional Engines
+
+- `skills/specforge/scripts/mutate.py` runs diff-scoped mutation testing.
+- `skills/specforge/scripts/context_pack.py` generates role-scoped review context packs.

@@ -72,7 +72,7 @@ _(Prerequisites: Git, Python 3.9+, and [GitHub Spec Kit](https://github.com/gith
 /specforge quick Bump webhook timeout from 5s to 15s
 ```
 
-Run `/specforge init` once in any repo to scaffold `factory/`, `.impeccable.md` (starter design context), and `.specify/memory/constitution.md`, detect your stack/checks, and install any missing prerequisites (Git, GitHub Spec Kit, and **[Impeccable](https://github.com/pbakaus/impeccable)** for UI/UX craft & reviews). Subsequent runs also auto-bootstrap `factory/` without overwriting existing files.
+Run `/specforge init` once in any repo to scaffold `factory/` and `.specify/memory/constitution.md`, confirm your project type, detect your stack/checks, and install missing prerequisites (Git, GitHub Spec Kit, plus **[Impeccable](https://github.com/pbakaus/impeccable)** + `.impeccable.md` + `/impeccable init` for frontend/UI projects). Subsequent runs also auto-bootstrap `factory/` without overwriting existing files.
 
 ### 3. Open the Live Dashboard _(optional)_
 
@@ -88,7 +88,7 @@ python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target .
 
 | What you're doing    | Command                                                 | What SpecForge runs                                                        |
 | -------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Initialize repo**  | `/specforge init`                                       | Scaffold `factory/` + `.impeccable.md`, detect & install Spec Kit / Impeccable, generate `config.json` |
+| **Initialize repo**  | `/specforge init`                                       | Confirm project type, scaffold `factory/`, detect & install Spec Kit (+ Impeccable for frontend/UI repos), generate `config.json` |
 | **New feature**      | `/specforge <feature>`                                  | Spec Kit plan → build → checks → parallel reviews → approve → merge/PR     |
 | **Bug fix**          | `/specforge fix <bug>`                                  | Reproduce → root-cause note (`rca.md`) → failing test first → fix → review |
 | **Refactor**         | `/specforge refactor <scope>`                           | Characterization tests first → behavior-preserving refactor → review       |
@@ -120,7 +120,7 @@ flowchart LR
 ```
 
 - **No self-review:** Reviewers are read-only and cannot edit code or approve their own work.
-- **Impeccable UI/UX by default:** `init` scaffolds `.impeccable.md` and wires [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable) (`design`/`polish`, `critique`, `audit`) into `builder`, `reviewer-ui`, and `reviewer-ux`.
+- **Impeccable UI/UX for frontend projects:** `/specforge init` auto-detects web/mobile/desktop UI signals, confirms your project type, and — only for frontend/UI projects — installs [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable), scaffolds `.impeccable.md`, runs `/impeccable init`, and wires `design`/`polish`, `critique`, and `audit` into `builder`, `reviewer-ui`, and `reviewer-ux` (skipped cleanly on backend/CLI/library repos).
 - **Bounded rework:** Rework loops are capped (default 2 rounds) and escalate cleanly to `needs-human` instead of spinning forever.
 - **No silent "tests pass" claims:** Python scripts enforce test runs, secret scanning, protected paths, blast-radius risk scoring, and review freshness before merge.
 

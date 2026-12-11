@@ -1,5 +1,12 @@
 {
   "skills": {
+    "impeccable": {
+      "commit": "bc91dceb9443dfa14e8c2f4b1e50cfeb30a8d382",
+      "computedHash": "0634d05b0db7b63057386f22005717c2a4757426b2e719817d6092c738cb6cd2",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
     "social-media-designer": {
       "commit": "f642a05f9ce0df08ab347a0ae73ccf82c75b434f",
       "computedHash": "06dadfa2cfd19a2b32e82badb8424394798ac42fd95bb42c0f324a1bb1e166cb",

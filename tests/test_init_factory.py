@@ -265,16 +265,25 @@ class TestInitFactory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_git_repo(root, branch="main")
+            (root / "package.json").write_text(
+                json.dumps({"name": "demo-web", "dependencies": {"react": "^19.0.0"}}),
+                encoding="utf-8",
+            )
+            run_cmd(["git", "add", "package.json"], root)
+            run_cmd(["git", "commit", "-m", "add web app"], root)
 
             proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             data = json.loads(proc.stdout)
 
+            self.assertTrue(data["frontend"]["detected"])
+            self.assertIn("web", data["frontend"]["kinds"])
             self.assertTrue((root / ".impeccable.md").is_file())
             self.assertFalse(data["git"]["dirty"])
             self.assertEqual(data["git"]["dirtyUserFiles"], [])
             self.assertIn(".impeccable.md", data["git"]["dirtyFactoryFiles"])
             self.assertTrue(data["impeccable"]["enabled"])
+            self.assertTrue(data["impeccable"]["applicable"])
             self.assertTrue(data["impeccable"]["contextExists"])
             self.assertEqual(data["impeccable"]["contextFile"], ".impeccable.md")
             self.assertEqual(data["impeccable"]["installCommand"], "npx skills add pbakaus/impeccable")
@@ -284,6 +293,7 @@ class TestInitFactory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             init_git_repo(root, branch="main")
+            (root / "index.html").write_text("<!doctype html><html></html>\n", encoding="utf-8")
             skill_dir = root / ".claude" / "skills" / "impeccable"
             skill_dir.mkdir(parents=True)
             (skill_dir / "SKILL.md").write_text("# Impeccable\n", encoding="utf-8")
@@ -326,7 +336,7 @@ class TestInitFactory(unittest.TestCase):
 
             # requireForUi fails prereqs when skill is not installed locally (using isolated HOME)
             (root / "factory" / "config.json").write_text(
-                json.dumps({"impeccable": {"enabled": True, "requireForUi": True}}),
+                json.dumps({"impeccable": {"enabled": True, "onlyForFrontend": False, "requireForUi": True}}),
                 encoding="utf-8",
             )
             import importlib.util
@@ -357,7 +367,7 @@ class TestInitFactory(unittest.TestCase):
 
             # New custom contextFile inside repo: scaffolded cleanly without dirtyUserFiles
             (root / "factory" / "config.json").write_text(
-                json.dumps({"impeccable": {"enabled": True, "contextFile": "docs/DESIGN.md"}}),
+                json.dumps({"impeccable": {"enabled": True, "onlyForFrontend": False, "contextFile": "docs/DESIGN.md"}}),
                 encoding="utf-8",
             )
             proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
@@ -455,6 +465,97 @@ class TestInitFactory(unittest.TestCase):
 
             self.assertTrue(info["installed"])
             self.assertEqual(info["skillLocations"], [".claude/skills/impeccable"])
+
+    def test_skips_impeccable_on_backend_repo_even_with_factory_dashboard(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            (root / "pyproject.toml").write_text("[project]\nname = 'api-service'\n", encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "main.py").write_text("print('ok')\n", encoding="utf-8")
+            run_cmd(["git", "add", "."], root)
+            run_cmd(["git", "commit", "-m", "add backend"], root)
+
+            # First init scaffolds factory/dashboard.html — must NOT trigger frontend detection or .impeccable.md
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--doctor"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+
+            self.assertTrue((root / "factory" / "dashboard.html").is_file())
+            self.assertFalse(data["frontend"]["detected"])
+            self.assertEqual(data["frontend"]["kinds"], [])
+            self.assertFalse(data["impeccable"]["applicable"])
+            self.assertFalse((root / ".impeccable.md").exists())
+            imp_check = next(c for c in data["prerequisites"]["checks"] if c["id"] == "impeccable")
+            self.assertEqual(imp_check["status"], "info")
+            self.assertTrue(imp_check["ok"])
+            self.assertFalse(any("impeccable" in r.lower() for r in data["doctor"]["recommendations"]))
+
+            # Running --install-impeccable on a backend repo without --force-impeccable skips cleanly
+            proc_inst = run_cmd(
+                [sys.executable, str(INIT_SCRIPT), "--target", str(root), "--install-impeccable"],
+                root,
+            )
+            self.assertEqual(proc_inst.returncode, 0, proc_inst.stderr)
+            data_inst = json.loads(proc_inst.stdout)
+            self.assertTrue(data_inst["impeccableInstall"]["skipped"])
+            self.assertTrue(data_inst["impeccableInstall"]["ok"])
+            self.assertFalse((root / ".impeccable.md").exists())
+
+    def test_detects_frontend_web_mobile_desktop_monorepo_and_malformed_json(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("init_factory_mod", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        # 1. Monorepo web app (apps/web/package.json with next)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "apps" / "web").mkdir(parents=True)
+            (root / "apps" / "web" / "package.json").write_text(
+                json.dumps({"dependencies": {"next": "^15.0.0"}}),
+                encoding="utf-8",
+            )
+            info = mod.detect_frontend_info(root)
+            self.assertTrue(info["detected"])
+            self.assertIn("web", info["kinds"])
+
+        # 2. Flutter mobile app
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "pubspec.yaml").write_text("name: my_app\ndependencies:\n  flutter:\n    sdk: flutter\n", encoding="utf-8")
+            info = mod.detect_frontend_info(root)
+            self.assertTrue(info["detected"])
+            self.assertIn("mobile", info["kinds"])
+
+        # 3. Desktop Tauri app
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "src-tauri").mkdir()
+            (root / "src-tauri" / "tauri.conf.json").write_text("{}", encoding="utf-8")
+            info = mod.detect_frontend_info(root)
+            self.assertTrue(info["detected"])
+            self.assertIn("desktop", info["kinds"])
+
+        # 4. Malformed package.json never crashes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "package.json").write_text("{ broken json", encoding="utf-8")
+            info = mod.detect_frontend_info(root)
+            self.assertFalse(info["detected"])
+
+    def test_force_impeccable_scaffolds_on_greenfield_repo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--force-impeccable"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertFalse(data["frontend"]["detected"])
+            self.assertTrue(data["impeccable"]["applicable"])
+            self.assertTrue((root / ".impeccable.md").is_file())
 
 
 if __name__ == "__main__":

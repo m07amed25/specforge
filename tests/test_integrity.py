@@ -13,6 +13,13 @@ INTEGRITY_SCRIPT = REPO_ROOT / "skills" / "specforge" / "scripts" / "check_integ
 
 
 class TestIntegrity(unittest.TestCase):
+    def test_architecture_documents_every_script(self) -> None:
+        documented = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        scripts = list((REPO_ROOT / "skills" / "specforge" / "scripts").glob("*.py"))
+        self.assertEqual(len(scripts), 10)
+        for script in scripts:
+            self.assertIn(f"`skills/specforge/scripts/{script.name}`", documented)
+
     def test_repository_passes_all_integrity_checks(self) -> None:
         proc = subprocess.run(
             [sys.executable, str(INTEGRITY_SCRIPT), "--root", str(REPO_ROOT)],

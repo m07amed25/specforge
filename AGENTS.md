@@ -18,6 +18,8 @@ This repository is **SpecForge** — a **cross-agent Full-SDLC Spec Kit–Powere
 - `skills/specforge/scripts/run_checks.py` — Zero-dependency Python 3 deterministic verification runner, hardcoded secret scanner, protected-path guardrail, blast-radius & traceability analyzer, architecture/coverage/TDD/runtime verifier, and non-destructive `git merge-tree` conflict dry-run (`checks.json` + `checks.md`).
 - `skills/specforge/scripts/serve_dashboard.py` — Zero-dependency localhost HTTP server for `dashboard.html` with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`.
 - `skills/specforge/scripts/check_integrity.py` — Repository integrity checker (template sync, Python script compilation, `node --check` on dashboard JS, board JSON schema, all 12 role contracts).
+- `skills/specforge/scripts/mutate.py` — Zero-dependency Python 3 diff-scoped mutation-testing engine (comparison/arithmetic/boolean operator swaps on added/modified non-test lines; restores bytes on timeout/error; enforces minDiffMutationScore).
+- `skills/specforge/scripts/context_pack.py` — Zero-dependency Python 3 role-scoped context packer (factory/jobs/<id>/context/, AST/regex symbol map + 1-hop reverse-import callers, lessons matching, blind-review + holdout enforcement).
 - `skills/specforge/assets/` — Self-contained `dashboard.html`, `board.json`, `backlog.md`, `lessons.md`, `constitution.md`, and `README.md` templates.
 - `extension.yml` + `commands/` — GitHub Spec Kit extension wrapping `skills/specforge/` for all 30+ Spec Kit agent integrations.
 - `tests/` + `.github/workflows/ci.yml` — Zero-dependency `unittest` suite and cross-OS CI verification.

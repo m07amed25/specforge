@@ -1,5 +1,5 @@
 ---
-description: "Initialize SpecForge end-to-end: scaffold factory/ + .impeccable.md + constitution, detect Git/Spec Kit/Impeccable/stack, install missing prerequisites, and report Agent Readiness (--doctor)"
+description: "Initialize SpecForge end-to-end: ask project type, scaffold factory/ + constitution (+ .impeccable.md & Impeccable install/init for frontend/UI projects only), detect Git/Spec Kit/stack, and report Agent Readiness (--doctor)"
 ---
 
 ## User Input
@@ -19,13 +19,17 @@ $ARGUMENTS
    ```bash
    python3 "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor --init-constitution || python "<PATH_TO_INIT_FACTORY_PY>" --target . --doctor --init-constitution
    ```
-3. Detect and install missing prerequisites reported in `prerequisites.checks` and `impeccable`:
+3. **Ask the user about the project type** (unless explicitly answered in `$ARGUMENTS` or already configured in `factory/config.json`):
+   - Share any auto-detected `frontend.kinds` / `frontend.signals` from step 2 as a hint, and ask whether this project is a **Frontend / UI project** (Web, Mobile, Desktop UI, or Full-Stack with UI) or a **Non-Frontend project** (Backend API, CLI, Library, Data/Infra, etc.).
+4. Detect and install missing prerequisites reported in `prerequisites.checks`, `frontend`, and `impeccable`:
    - **Git**: If `git.isRepo` or `git.hasCommits` is `false`, initialize Git and create an initial commit (confirming with the user if existing files are uncommitted).
    - **GitHub Spec Kit (`.specify/`)**: If `speckit.installed` is `false`, install `specify-cli` if needed (`uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`) and run `specify init --here --integration <detected-agent>`.
-   - **Impeccable UI/UX (`pbakaus/impeccable`)**: If `impeccable.enabled` is `true` and `impeccable.installed` is `false`, run (using the resolved `python` path `<PY>` returned in step 2):
-     ```bash
-     "<PY>" "<PATH_TO_INIT_FACTORY_PY>" --target . --install-impeccable
-     ```
-     Then run or guide `/impeccable init` so `.impeccable.md` is tailored to the repository's users, brand personality, and design system.
-   - **Factory Config (`factory/config.json`)**: If missing, generate `factory/config.json` with auto-discovered `doctor.detectedChecks`, `impeccable` defaults, and stack-appropriate specialist roles.
-4. Re-run `--prereqs` and `--check-only --doctor`, then report concisely: final prerequisites checklist, Impeccable status, created/skipped files, detected default Git branch, detected Spec Kit commands, loaded config, Agent Readiness doctor score & recommendations, and how to launch the dashboard (`python3 "<SKILL_DIR>/scripts/serve_dashboard.py" --target .`).
+   - **Impeccable UI/UX (`pbakaus/impeccable`) — ONLY if the user confirmed a frontend/UI project**:
+     - Run (using the resolved `python` path `<PY>` returned in step 2):
+       ```bash
+       "<PY>" "<PATH_TO_INIT_FACTORY_PY>" --target . --install-impeccable --force-impeccable
+       ```
+     - Immediately run `/impeccable init` so `.impeccable.md` is tailored to the repository's users, brand personality, and design system.
+     - If the user confirmed a **non-frontend** project, skip installing Impeccable, skip `.impeccable.md`, and skip `/impeccable init`.
+   - **Factory Config (`factory/config.json`)**: If missing, generate `factory/config.json` with auto-discovered `doctor.detectedChecks`, `impeccable` configured for the confirmed project type (`enabled: true, onlyForFrontend: false` for frontend/UI; `enabled: false, onlyForFrontend: true` for non-frontend), and stack-appropriate specialist roles.
+5. Re-run `--prereqs` and `--check-only --doctor`, then report concisely: confirmed project type, final prerequisites checklist, Impeccable status, created/skipped files, detected default Git branch, detected Spec Kit commands, loaded config, Agent Readiness doctor score & recommendations, and how to launch the dashboard (`python3 "<SKILL_DIR>/scripts/serve_dashboard.py" --target .`).

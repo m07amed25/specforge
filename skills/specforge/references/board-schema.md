@@ -140,6 +140,7 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
   },
   "impeccable": {
     "enabled": true,
+    "onlyForFrontend": true,
     "autoScaffold": true,
     "contextFile": ".impeccable.md",
     "requireForUi": false
@@ -161,7 +162,7 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 - `runtimeChecks`: Optional command-based (Playwright/smoke tests with console-error detection) or HTTP contract probes (`url`, `expectStatus`, `expectBody`) run by `run_checks.py` alongside `factory/jobs/<job-id>/evidence/` artifact inventorying.
 - `gates`: Optional human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`; also configurable per-job via `create-job --pause-after plan|tasks|merge`). `board.py transition` programmatically blocks progression until `board.py approve-gate --job <id> --gate <gate>` (or `--override`).
 - `budgets`: Optional per-job token/USD cost caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `warnAtPct`, `haltOnExceed`). Usage is recorded via `board.py record-usage` and surfaced in `dashboard.html`; when exceeded with `haltOnExceed: true`, `board.py transition` blocks forward active stages until human escalation/override.
-- `impeccable`: Controls **Impeccable** (`pbakaus/impeccable`) UI/UX integration during `init_factory.py` and UI/UX roles: `enabled` (default `true`), `autoScaffold` (default `true` — copies starter `assets/impeccable.md` if missing), `contextFile` (default `".impeccable.md"`), and `requireForUi` (default `false` — when `true`, `--prereqs` fails if Impeccable is not installed).
+- `impeccable`: Controls **Impeccable** (`pbakaus/impeccable`) UI/UX integration during `init_factory.py` and UI/UX roles: `enabled` (default `true`), `onlyForFrontend` (default `true` — only scaffolds `.impeccable.md`, warns in `--prereqs`, and installs Impeccable when a web/mobile/desktop frontend is detected or `--force-impeccable` is passed), `autoScaffold` (default `true` — copies starter `assets/impeccable.md` if missing), `contextFile` (default `".impeccable.md"`), and `requireForUi` (default `false` — when `true`, `--prereqs` fails if Impeccable is not installed on applicable repos).
 
 ## Valid Enum Values
 

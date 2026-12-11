@@ -105,6 +105,7 @@ DEFAULT_IMPECCABLE: dict = {
     "autoScaffold": True,
     "contextFile": ".impeccable.md",
     "requireForUi": False,
+    "onlyForFrontend": True,
 }
 
 IMPECCABLE_INSTALL_CMD = "npx skills add pbakaus/impeccable"
@@ -390,7 +391,7 @@ def load_factory_config(target: Path) -> dict:
                         budgets["haltOnExceed"] = raw_budgets["haltOnExceed"]
                 raw_imp = raw.get("impeccable")
                 if isinstance(raw_imp, dict):
-                    for bkey in ("enabled", "autoScaffold", "requireForUi"):
+                    for bkey in ("enabled", "autoScaffold", "requireForUi", "onlyForFrontend"):
                         if isinstance(raw_imp.get(bkey), bool):
                             impeccable[bkey] = raw_imp[bkey]
                     cf = raw_imp.get("contextFile")
@@ -694,14 +695,200 @@ def detect_project_checks(target: Path) -> dict:
     return {"detectedStacks": stacks, "detectedChecks": checks}
 
 
+_FRONTEND_WEB_DEPS = {
+    "react",
+    "react-dom",
+    "next",
+    "vue",
+    "nuxt",
+    "svelte",
+    "@sveltejs/kit",
+    "@angular/core",
+    "astro",
+    "solid-js",
+    "vite",
+    "tailwindcss",
+    "@remix-run/react",
+    "gatsby",
+    "preact",
+    "lit",
+    "htmx.org",
+    "@builder.io/qwik",
+}
+_FRONTEND_MOBILE_DEPS = {
+    "react-native",
+    "expo",
+    "@capacitor/core",
+    "@ionic/react",
+    "@ionic/vue",
+    "@ionic/angular",
+    "@nativescript/core",
+}
+_FRONTEND_DESKTOP_DEPS = {
+    "electron",
+    "@tauri-apps/api",
+    "@tauri-apps/cli",
+    "neutralinojs",
+}
+_FRONTEND_WEB_FILES = (
+    "next.config.js",
+    "next.config.mjs",
+    "next.config.ts",
+    "vite.config.ts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "nuxt.config.ts",
+    "nuxt.config.js",
+    "svelte.config.js",
+    "angular.json",
+    "astro.config.mjs",
+    "astro.config.ts",
+    "tailwind.config.js",
+    "tailwind.config.ts",
+    "index.html",
+    "public/index.html",
+    "src/App.tsx",
+    "src/App.jsx",
+    "src/App.vue",
+    "src/App.svelte",
+    "app/layout.tsx",
+    "src/app/layout.tsx",
+)
+_FRONTEND_SKIP_DIRS = {
+    ".git",
+    "node_modules",
+    "factory",
+    ".specify",
+    "dist",
+    "build",
+    ".next",
+    "vendor",
+    "__pycache__",
+}
+
+
+def detect_frontend_info(target: Path) -> dict:
+    """Detect whether the repository contains a frontend/UI surface (web, mobile, or desktop)."""
+    candidates: list[tuple[Path, str]] = [(target, "")]
+    for sub in ("frontend", "web", "client", "mobile", "app", "ui", "desktop"):
+        sub_dir = target / sub
+        try:
+            if sub_dir.is_dir():
+                candidates.append((sub_dir, f"{sub}/"))
+        except OSError:
+            continue
+    for container in ("apps", "packages", "clients"):
+        container_dir = target / container
+        try:
+            if not container_dir.is_dir():
+                continue
+            for child in sorted(container_dir.iterdir()):
+                if child.name in _FRONTEND_SKIP_DIRS or child.name.startswith("."):
+                    continue
+                if child.is_dir():
+                    candidates.append((child, f"{container}/{child.name}/"))
+        except OSError:
+            continue
+
+    kinds_order = ("web", "mobile", "desktop")
+    found_kinds: set[str] = set()
+    signals: list[str] = []
+
+    def add_signal(kind: str, label: str) -> None:
+        found_kinds.add(kind)
+        if label not in signals and len(signals) < 20:
+            signals.append(label)
+
+    for base_dir, prefix in candidates:
+        # 1. package.json dependencies
+        pkg_path = base_dir / "package.json"
+        if pkg_path.is_file():
+            try:
+                pkg = json.loads(pkg_path.read_text(encoding="utf-8-sig"))
+                if isinstance(pkg, dict):
+                    all_deps: set[str] = set()
+                    for dep_key in ("dependencies", "devDependencies", "peerDependencies"):
+                        section = pkg.get(dep_key)
+                        if isinstance(section, dict):
+                            all_deps.update(str(k) for k in section.keys())
+                    for dep in sorted(all_deps & _FRONTEND_WEB_DEPS):
+                        add_signal("web", f"{prefix}package.json:{dep}")
+                    for dep in sorted(all_deps & _FRONTEND_MOBILE_DEPS):
+                        add_signal("mobile", f"{prefix}package.json:{dep}")
+                    for dep in sorted(all_deps & _FRONTEND_DESKTOP_DEPS):
+                        add_signal("desktop", f"{prefix}package.json:{dep}")
+            except (OSError, json.JSONDecodeError):
+                pass
+
+        # 2. Web config / entrypoint files
+        for rel in _FRONTEND_WEB_FILES:
+            try:
+                if (base_dir / rel).is_file():
+                    add_signal("web", f"{prefix}{rel}")
+            except OSError:
+                continue
+
+        # 3. Mobile signals (Flutter, Expo, Android, iOS)
+        pubspec = base_dir / "pubspec.yaml"
+        if pubspec.is_file():
+            try:
+                if "flutter:" in pubspec.read_text(encoding="utf-8-sig", errors="replace"):
+                    add_signal("mobile", f"{prefix}pubspec.yaml:flutter")
+            except OSError:
+                pass
+
+        for manifest_rel in (
+            "android/app/src/main/AndroidManifest.xml",
+            "app/src/main/AndroidManifest.xml",
+            "AndroidManifest.xml",
+        ):
+            try:
+                if (base_dir / manifest_rel).is_file():
+                    add_signal("mobile", f"{prefix}{manifest_rel}")
+            except OSError:
+                continue
+
+        for ios_dir, ios_prefix in ((base_dir, prefix), (base_dir / "ios", f"{prefix}ios/")):
+            try:
+                if ios_dir.is_dir():
+                    for item in sorted(ios_dir.iterdir()):
+                        if item.name.endswith((".xcodeproj", ".xcworkspace")):
+                            add_signal("mobile", f"{ios_prefix}{item.name}")
+                            break
+            except OSError:
+                continue
+
+        # 4. Desktop GUI signals (Tauri)
+        for tauri_rel in ("src-tauri/tauri.conf.json", "tauri.conf.json"):
+            try:
+                if (base_dir / tauri_rel).is_file():
+                    add_signal("desktop", f"{prefix}{tauri_rel}")
+            except OSError:
+                continue
+
+    ordered_kinds = [k for k in kinds_order if k in found_kinds]
+    return {
+        "detected": bool(signals),
+        "kinds": ordered_kinds,
+        "signals": signals,
+    }
+
+
 def detect_impeccable_info(
     target: Path,
     config_info: dict,
     home_dir: Path | None = None,
+    frontend_info: dict | None = None,
+    force_impeccable: bool = False,
 ) -> dict:
     """Detect Impeccable UI/UX skill installation and project design context files."""
     imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
     enabled = bool(imp_cfg.get("enabled", True))
+    only_for_frontend = bool(imp_cfg.get("onlyForFrontend", True))
+    if frontend_info is None:
+        frontend_info = detect_frontend_info(target)
+    frontend_detected = bool(frontend_info.get("detected"))
+    applicable = bool(enabled and (force_impeccable or not only_for_frontend or frontend_detected))
     context_file = str(imp_cfg.get("contextFile") or ".impeccable.md").strip().replace("\\", "/")
 
     repo_skill_candidates = (
@@ -752,6 +939,9 @@ def detect_impeccable_info(
 
     return {
         "enabled": enabled,
+        "onlyForFrontend": only_for_frontend,
+        "frontendDetected": frontend_detected,
+        "applicable": applicable,
         "installed": bool(skill_locations),
         "skillLocations": skill_locations,
         "contextFile": context_file,
@@ -892,7 +1082,7 @@ def run_doctor(
         recommendations.append(f"Fix `factory/config.json`: {config_info['warning']}")
     if config_info.get("deliveryMode") == "pr" and not pr_cli:
         recommendations.append("Install GitHub CLI (`gh`) or GitLab CLI (`glab`) to automate PR creation in `deliveryMode: pr`.")
-    if impeccable_info.get("enabled", True) and not impeccable_info.get("installed"):
+    if impeccable_info.get("applicable", True) and not impeccable_info.get("installed"):
         recommendations.append(
             f"Install Impeccable UI/UX skill (`{IMPECCABLE_INSTALL_CMD}`) and run `{IMPECCABLE_INIT_CMD}` to tailor `{impeccable_info.get('contextFile', '.impeccable.md')}`."
         )
@@ -1064,12 +1254,18 @@ def detect_prerequisites(
     # 6. Impeccable UI/UX skill (pbakaus/impeccable)
     imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
     imp_enabled = bool(imp_cfg.get("enabled", True))
-    imp_required = bool(imp_enabled and imp_cfg.get("requireForUi", False))
+    imp_applicable = bool(impeccable_info.get("applicable", imp_enabled))
+    imp_required = bool(imp_applicable and imp_cfg.get("requireForUi", False))
     imp_installed = bool(impeccable_info.get("installed"))
     if not imp_enabled:
         imp_status = "info"
         imp_ok = True
         imp_detail = "Disabled in factory/config.json (impeccable.enabled=false)"
+        imp_fix = None
+    elif not imp_applicable:
+        imp_status = "info"
+        imp_ok = True
+        imp_detail = "Skipped (no frontend/UI detected; pass --force-impeccable or set impeccable.onlyForFrontend=false to enable)"
         imp_fix = None
     elif imp_installed:
         imp_status = "pass"
@@ -1198,7 +1394,12 @@ def main() -> int:
     parser.add_argument(
         "--install-impeccable",
         action="store_true",
-        help="Install pbakaus/impeccable via `npx skills add pbakaus/impeccable` during init.",
+        help="Install pbakaus/impeccable via `npx skills add pbakaus/impeccable` during init (when applicable).",
+    )
+    parser.add_argument(
+        "--force-impeccable",
+        action="store_true",
+        help="Treat the repository as a frontend/UI project for Impeccable scaffolding and installation even if no frontend files exist yet.",
     )
     args = parser.parse_args()
 
@@ -1212,6 +1413,12 @@ def main() -> int:
     factory_dir = target / "factory"
 
     config_info = load_factory_config(target)
+    frontend_info = detect_frontend_info(target)
+    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
+    imp_applicable = bool(
+        imp_cfg.get("enabled", True)
+        and (args.force_impeccable or not imp_cfg.get("onlyForFrontend", True) or frontend_info["detected"])
+    )
     created: list[str] = []
     skipped: list[str] = []
     impeccable_install: dict | None = None
@@ -1224,9 +1431,8 @@ def main() -> int:
         copy_if_missing(assets_dir / "README.md", factory_dir / "README.md", args.force, created, skipped)
         if (assets_dir / "lessons.md").is_file():
             copy_if_missing(assets_dir / "lessons.md", factory_dir / "lessons.md", args.force, created, skipped)
-        imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
         if (
-            imp_cfg.get("enabled", True)
+            imp_applicable
             and imp_cfg.get("autoScaffold", True)
             and (assets_dir / "impeccable.md").is_file()
         ):
@@ -1241,17 +1447,33 @@ def main() -> int:
                 skipped,
             )
         if args.install_impeccable:
-            impeccable_install = install_impeccable(target)
+            if imp_applicable:
+                impeccable_install = install_impeccable(target)
+            else:
+                impeccable_install = {
+                    "attempted": False,
+                    "skipped": True,
+                    "ok": True,
+                    "reason": "No frontend/UI detected (pass --force-impeccable to install anyway).",
+                    "command": IMPECCABLE_INSTALL_CMD,
+                    "stdout": "",
+                    "stderr": "",
+                    "error": None,
+                }
 
-    imp_cfg = config_info.get("impeccable") or DEFAULT_IMPECCABLE
     extra_factory_paths = (
         (str(imp_cfg.get("contextFile") or ".impeccable.md"),)
-        if imp_cfg.get("enabled", True)
+        if imp_applicable
         else ()
     )
     git_info = detect_git_info(target, extra_factory_paths=extra_factory_paths)
     speckit_info = detect_speckit_info(target)
-    impeccable_info = detect_impeccable_info(target, config_info)
+    impeccable_info = detect_impeccable_info(
+        target,
+        config_info,
+        frontend_info=frontend_info,
+        force_impeccable=args.force_impeccable,
+    )
     prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info, impeccable_info)
 
     if args.prereqs:
@@ -1290,6 +1512,7 @@ def main() -> int:
         },
         "git": git_info,
         "speckit": speckit_info,
+        "frontend": frontend_info,
         "impeccable": impeccable_info,
         "prerequisites": prereqs_info,
     }
