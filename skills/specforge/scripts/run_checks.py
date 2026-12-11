@@ -39,6 +39,12 @@ from init_factory import (  # noqa: E402
     run_git,
 )
 from mutate import render_mutation_markdown, run_diff_mutation  # noqa: E402
+from supply_chain import (  # noqa: E402
+    check_contracts,
+    check_migrations,
+    check_supply_chain,
+    render_phase3_markdown,
+)
 from verify_rules import (  # noqa: E402
     check_architecture_rules,
     check_bugfix_tdd_evidence,
@@ -338,6 +344,7 @@ def render_checks_markdown(report: dict) -> str:
         lines.extend(render_blast_radius_markdown(report["blastRadius"]))
 
     lines.extend(render_verification_extensions_markdown(report))
+    lines.extend(render_phase3_markdown(report))
 
     if report.get("mutation") and report["mutation"].get("enabled"):
         lines.extend(render_mutation_markdown(report["mutation"]))
@@ -402,6 +409,21 @@ def main() -> int:
         "--skip-mutation",
         action="store_true",
         help="Skip configured diff-scoped mutation testing.",
+    )
+    parser.add_argument(
+        "--skip-supply-chain",
+        action="store_true",
+        help="Skip supply-chain lockfile & vulnerability audit gates.",
+    )
+    parser.add_argument(
+        "--skip-migrations",
+        action="store_true",
+        help="Skip database migration DDL safety checks.",
+    )
+    parser.add_argument(
+        "--skip-contracts",
+        action="store_true",
+        help="Skip API/schema contract breaking-change checks.",
     )
     args = parser.parse_args()
 
@@ -491,6 +513,22 @@ def main() -> int:
         mutation_cfg,
     )
 
+    supply_cfg = dict(config.get("supplyChain", {}))
+    if args.skip_supply_chain:
+        supply_cfg["enabled"] = False
+        supply_cfg["checkLockfileSync"] = False
+    supply_report = check_supply_chain(job_root, base_branch, branch_ref, supply_cfg)
+
+    mig_cfg = dict(config.get("migrations", {}))
+    if args.skip_migrations:
+        mig_cfg["enabled"] = False
+    mig_report = check_migrations(job_root, base_branch, branch_ref, mig_cfg)
+
+    contract_cfg = dict(config.get("contracts", {}))
+    if args.skip_contracts:
+        contract_cfg["enabled"] = False
+    contract_report = check_contracts(job_root, base_branch, branch_ref, contract_cfg)
+
     checks_passed = all(c["passed"] for c in check_results)
     ok = (
         checks_passed
@@ -503,6 +541,9 @@ def main() -> int:
         and runtime_report["allPassed"]
         and holdouts_report["passed"]
         and mutation_report["passed"]
+        and supply_report["passed"]
+        and mig_report["passed"]
+        and contract_report["passed"]
     )
 
     report = {
@@ -526,6 +567,9 @@ def main() -> int:
         "runtimeChecks": runtime_report,
         "holdouts": holdouts_report,
         "mutation": mutation_report,
+        "supplyChain": supply_report,
+        "migrations": mig_report,
+        "contracts": contract_report,
     }
 
     job_dir = job_root / "factory" / "jobs" / args.job

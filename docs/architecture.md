@@ -114,7 +114,7 @@ SpecForge's orchestrator ([`skills/specforge/SKILL.md`](../skills/specforge/SKIL
 
 ## Zero-Dependency Python Scripts (`skills/specforge/scripts/`)
 
-All state transitions, prerequisite checks, blast-radius analysis, verification runs, diff-scoped mutation testing, context packing, review barriers, dashboard serving, and integrity checks are enforced by 10 standard-library Python 3 scripts:
+All state transitions, prerequisite checks, blast-radius analysis, verification runs, diff-scoped mutation testing, context packing, supply-chain/migration/contract gates, post-push PR/CI triage, review barriers, dashboard serving, and integrity checks are enforced by 12 standard-library Python 3 scripts:
 
 | Script | Responsibility |
 |---|---|

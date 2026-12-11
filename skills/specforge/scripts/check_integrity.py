@@ -51,6 +51,8 @@ REQUIRED_SCRIPTS = [
     "verify_rules.py",
     "mutate.py",
     "context_pack.py",
+    "supply_chain.py",
+    "pr_loop.py",
     "run_checks.py",
     "serve_dashboard.py",
     "check_integrity.py",

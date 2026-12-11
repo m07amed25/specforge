@@ -39,6 +39,7 @@ Invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 | `/specforge doctor` | Discover lint/test/build commands and score Agent Readiness (0–100) |
 | `/specforge status` / `resume <id>` | Show board status and recover interrupted jobs from disk |
 | `/specforge rework <id> <note>` | Send feedback back to the job's builder for a fresh review round |
+| `/specforge pr-sync <id>` | Poll PR/CI status, triage failed CI logs (`ci-triage.md`), safely merge-sync base branch (no force-push), or auto-complete merged PRs |
 | `/specforge approve <id>` | Review unresolved risks on a `needs-human` job and deliver |
 | `/specforge cancel <id> [reason]` | Cancel a non-merged job cleanly and keep its audit trail |
 | `/specforge release [since]` | Generate grouped Markdown release notes from merged jobs |
@@ -62,10 +63,10 @@ python3 skills/specforge/scripts/serve_dashboard.py --target .
 | `factory/board.json` | Durable job state — mutated **only** by the orchestrator via `scripts/board.py` |
 | `factory/backlog.md` | Markdown task queue supporting `[bugfix]`/`[refactor]`/`[quick]` & `[depends: <id>]` |
 | `factory/lessons.md` | Engineering lessons captured from rework so future jobs avoid repeat mistakes |
-| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `gates`, `budgets`, and `impeccable` |
+| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `prLoop`, `supplyChain`, `migrations`, `contracts`, `gates`, `budgets`, and `impeccable` |
 | `.impeccable.md` | *(Frontend/UI projects only)* Project design context scaffolded & initialized via `/impeccable init` during `/specforge init` for `builder`, `reviewer-ui`, and `reviewer-ux` with `pbakaus/impeccable` |
 | `factory/dashboard.html` | Self-contained HTML/CSS/JS live dashboard (zero build steps, zero external CDNs) |
-| `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `round-<N>/review-*.md`, `decision.md` |
+| `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `ci-triage.md`, `round-<N>/review-*.md`, `decision.md` |
 
 ---
 

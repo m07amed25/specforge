@@ -93,6 +93,7 @@ python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target .
 | **Bug fix**          | `/specforge fix <bug>`                                  | Reproduce → root-cause note (`rca.md`) → failing test first → fix → review |
 | **Refactor**         | `/specforge refactor <scope>`                           | Characterization tests first → behavior-preserving refactor → review       |
 | **Small tweak**      | `/specforge quick <task>`                               | Short brief → targeted tests → fast 1-round review → deliver               |
+| **PR & CI loop**     | `/specforge pr-sync <id>`                               | Poll PR/CI status, triage failed CI logs (`ci-triage.md`), safely merge-sync base branch (no force-push), or auto-complete merged PRs |
 | **Backlog & status** | `/specforge add`, `next`, `status`, `doctor`, `release` | Queue tasks, check progress, audit setup, or generate release notes        |
 
 See [`docs/commands.md`](docs/commands.md) for all commands, backlog tags, recovery (`resume`, `rework`, `approve`, `cancel`), and examples.
@@ -119,10 +120,10 @@ flowchart LR
     style HUMAN fill:#DC2626,stroke:#B91C1C,color:#FFFFFF
 ```
 
-- **No self-review:** Reviewers are read-only and cannot edit code or approve their own work.
+- **No self-review:** Reviewers are read-only, receive role-scoped context packs (with optional blind-to-build-narrative & falsification-first policies), and cannot edit code or approve their own work.
 - **Impeccable UI/UX for frontend projects:** `/specforge init` auto-detects web/mobile/desktop UI signals, confirms your project type, and — only for frontend/UI projects — installs [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable), scaffolds `.impeccable.md`, runs `/impeccable init`, and wires `design`/`polish`, `critique`, and `audit` into `builder`, `reviewer-ui`, and `reviewer-ux` (skipped cleanly on backend/CLI/library repos).
-- **Bounded rework:** Rework loops are capped (default 2 rounds) and escalate cleanly to `needs-human` instead of spinning forever.
-- **No silent "tests pass" claims:** Python scripts enforce test runs, secret scanning, protected paths, blast-radius risk scoring, and review freshness before merge.
+- **Bounded rework & PR/CI loop:** Rework loops are capped (default 2 rounds) and escalate cleanly to `needs-human`. For PR delivery, `/specforge pr-sync <id>` triages failing CI logs (fenced as untrusted data), safely merge-syncs behind branches without force-pushing, and auto-completes merged PRs.
+- **No silent "tests pass" claims:** Python scripts enforce test runs, secret scanning, protected paths, blast-radius risk scoring, diff-scoped mutation testing, supply-chain lockfile/CVE checks, database migration DDL safety, API/schema contract compatibility (OpenAPI/GraphQL/Protobuf), and review freshness before merge.
 
 ---
 
@@ -132,7 +133,7 @@ This repository contains both the **installable SpecForge package** and a **work
 
 | Folder / File                                                            | What It Is                                                                                                                                                         |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`skills/specforge/`](skills/specforge/)                                 | **Core product.** The `/specforge` skill (`SKILL.md`), 12 role playbooks (`references/roles/`), 8 zero-dep Python scripts (`scripts/`), and templates (`assets/`). |
+| [`skills/specforge/`](skills/specforge/)                                 | **Core product.** The `/specforge` skill (`SKILL.md`), 12 role playbooks (`references/roles/`), 12 zero-dep Python scripts (`scripts/`), and templates (`assets/`). |
 | [`extension.yml`](extension.yml) & [`commands/`](commands/)              | **Spec Kit extension wrapper** so SpecForge also installs via `specify extension add`.                                                                             |
 | [`docs/`](docs/)                                                         | **Detailed documentation** for commands, configuration, and architecture.                                                                                          |
 | [`tests/`](tests/)                                                       | **Unit & integration tests** (`python -m unittest discover -s tests -v`).                                                                                          |
@@ -144,8 +145,8 @@ This repository contains both the **installable SpecForge package** and a **work
 ## Docs & Guides
 
 - **[Commands & Workflow Guide](docs/commands.md)** — full command list, backlog queueing, crash recovery, and on-disk job layout
-- **[Configuration (`factory/config.json`)](docs/configuration.md)** — customizing reviewers, checks, PR mode, blast-radius rules, HITL gates, and cost budgets
-- **[Architecture & Under the Hood](docs/architecture.md)** — 12 roles & write boundaries, 8 Python CLI scripts, state machine, worktree isolation, and contributing/testing
+- **[Configuration (`factory/config.json`)](docs/configuration.md)** — customizing reviewers, checks, PR/CI loop, supply-chain/migration/contract gates, blast-radius rules, HITL gates, and cost budgets
+- **[Architecture & Under the Hood](docs/architecture.md)** — 12 roles & write boundaries, 12 Python CLI scripts, state machine, worktree isolation, and contributing/testing
 - **[Agent Instructions](AGENTS.md)** — universal rules and sync checks for contributors and coding agents
 
 ---

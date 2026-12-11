@@ -16,8 +16,10 @@ SCRIPT_TEST_COVERAGE = {
     "context_pack.py": ["test_context_pack.py"],
     "init_factory.py": ["test_init_factory.py"],
     "mutate.py": ["test_mutate.py"],
+    "pr_loop.py": ["test_pr_loop.py"],
     "run_checks.py": ["test_run_checks.py"],
     "serve_dashboard.py": ["test_serve_dashboard.py"],
+    "supply_chain.py": ["test_supply_chain.py"],
     "validate_round.py": ["test_validate_round.py"],
     "verify_rules.py": ["test_verify_rules.py"],
 }
@@ -31,15 +33,17 @@ NONTRIVIAL_TESTS = {
     "context_pack.py": ("test_context_pack.py", "test_build_context_pack_excludes_holdouts_and_enforces_blind_review_and_budget"),
     "init_factory.py": ("test_init_factory.py", "test_scaffolds_factory_and_detects_clean_git_and_speckit"),
     "mutate.py": ("test_mutate.py", "test_run_diff_mutation_kills_and_reports_survivors"),
+    "pr_loop.py": ("test_pr_loop.py", "test_sync_branch_clean_merge_and_conflict_abort"),
     "run_checks.py": ("test_run_checks.py", "test_runs_configured_checks_and_writes_json_and_markdown_reports"),
     "serve_dashboard.py": ("test_serve_dashboard.py", "test_serves_dashboard_worktree_artifacts_diff_api_and_blocks_traversal"),
+    "supply_chain.py": ("test_supply_chain.py", "test_openapi_json_and_yaml_breaking_changes"),
     "validate_round.py": ("test_validate_round.py", "test_accepts_four_complete_pass_reviews_including_na_and_leading_blank_lines"),
     "verify_rules.py": ("test_verify_rules.py", "test_diff_coverage_lcov_pass_and_fail"),
 }
 
 
 class TestCoverageMatrix(unittest.TestCase):
-    def test_matrix_covers_exactly_the_ten_scripts(self) -> None:
+    def test_matrix_covers_all_scripts(self) -> None:
         scripts_dir = REPO_ROOT / "skills" / "specforge" / "scripts"
         actual_scripts = {path.name for path in scripts_dir.glob("*.py")}
 

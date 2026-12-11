@@ -16,7 +16,7 @@ class TestIntegrity(unittest.TestCase):
     def test_architecture_documents_every_script(self) -> None:
         documented = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
         scripts = list((REPO_ROOT / "skills" / "specforge" / "scripts").glob("*.py"))
-        self.assertEqual(len(scripts), 10)
+        self.assertEqual(len(scripts), 12)
         for script in scripts:
             self.assertIn(f"`skills/specforge/scripts/{script.name}`", documented)
 

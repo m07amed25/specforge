@@ -108,6 +108,41 @@ DEFAULT_IMPECCABLE: dict = {
     "onlyForFrontend": True,
 }
 
+DEFAULT_PR_LOOP: dict = {
+    "enabled": True,
+    "maxCiFixRounds": 2,
+    "autoSyncOnBehind": False,
+    "fetchFailedLogs": True,
+    "maxLogChars": 6000,
+    "cli": "auto",
+}
+
+DEFAULT_SUPPLY_CHAIN: dict = {
+    "enabled": False,
+    "checkLockfileSync": True,
+    "auditCommand": None,
+    "failOnSeverity": "high",
+    "failOnMissingTool": False,
+    "timeout": 120,
+}
+
+DEFAULT_MIGRATIONS: dict = {
+    "enabled": False,
+    "paths": [],
+    "strictLockChecks": False,
+    "requireRollback": False,
+    "dryRunCommand": None,
+    "timeout": 120,
+}
+
+DEFAULT_CONTRACTS: dict = {
+    "enabled": False,
+    "paths": [],
+    "allowBreaking": False,
+    "command": None,
+    "timeout": 120,
+}
+
 IMPECCABLE_INSTALL_CMD = "npx skills add pbakaus/impeccable"
 IMPECCABLE_INIT_CMD = "/impeccable init"
 
@@ -251,6 +286,10 @@ def load_factory_config(target: Path) -> dict:
     context_cfg: dict = dict(DEFAULT_CONTEXT)
     review_policy: dict = dict(DEFAULT_REVIEW_POLICY)
     model_policy: dict[str, str] = dict(DEFAULT_MODEL_POLICY)
+    pr_loop: dict = dict(DEFAULT_PR_LOOP)
+    supply_chain: dict = dict(DEFAULT_SUPPLY_CHAIN)
+    migrations: dict = {**DEFAULT_MIGRATIONS, "paths": []}
+    contracts: dict = {**DEFAULT_CONTRACTS, "paths": []}
     source = "defaults"
     warning: str | None = None
 
@@ -463,6 +502,62 @@ def load_factory_config(target: Path) -> dict:
                     for k, v in raw_mp.items():
                         if isinstance(k, str) and k.strip() and isinstance(v, str) and v.strip():
                             model_policy[k.strip().lower()] = v.strip()
+                raw_pr = raw.get("prLoop")
+                if isinstance(raw_pr, dict):
+                    for bkey in ("enabled", "autoSyncOnBehind", "fetchFailedLogs"):
+                        if isinstance(raw_pr.get(bkey), bool):
+                            pr_loop[bkey] = raw_pr[bkey]
+                    mcf_pr = raw_pr.get("maxCiFixRounds")
+                    if isinstance(mcf_pr, int) and not isinstance(mcf_pr, bool) and mcf_pr >= 0:
+                        pr_loop["maxCiFixRounds"] = mcf_pr
+                    mlc = raw_pr.get("maxLogChars")
+                    if isinstance(mlc, int) and not isinstance(mlc, bool) and mlc >= 500:
+                        pr_loop["maxLogChars"] = mlc
+                    cli_pref = raw_pr.get("cli")
+                    if isinstance(cli_pref, str) and cli_pref.strip().lower() in ("auto", "gh", "glab"):
+                        pr_loop["cli"] = cli_pref.strip().lower()
+                raw_sc = raw.get("supplyChain")
+                if isinstance(raw_sc, dict):
+                    for bkey in ("enabled", "checkLockfileSync", "failOnMissingTool"):
+                        if isinstance(raw_sc.get(bkey), bool):
+                            supply_chain[bkey] = raw_sc[bkey]
+                    ac = raw_sc.get("auditCommand")
+                    if isinstance(ac, str) and ac.strip():
+                        supply_chain["auditCommand"] = ac.strip()
+                    sev = raw_sc.get("failOnSeverity")
+                    if isinstance(sev, str) and sev.strip().lower() in ("low", "moderate", "medium", "high", "critical"):
+                        supply_chain["failOnSeverity"] = sev.strip().lower()
+                    sct = raw_sc.get("timeout")
+                    if isinstance(sct, int) and not isinstance(sct, bool) and sct >= 1:
+                        supply_chain["timeout"] = sct
+                raw_mig = raw.get("migrations")
+                if isinstance(raw_mig, dict):
+                    for bkey in ("enabled", "strictLockChecks", "requireRollback"):
+                        if isinstance(raw_mig.get(bkey), bool):
+                            migrations[bkey] = raw_mig[bkey]
+                    mp = raw_mig.get("paths")
+                    if isinstance(mp, list):
+                        migrations["paths"] = [p.strip().replace("\\", "/") for p in mp if isinstance(p, str) and p.strip()]
+                    drc = raw_mig.get("dryRunCommand")
+                    if isinstance(drc, str) and drc.strip():
+                        migrations["dryRunCommand"] = drc.strip()
+                    mt_mig = raw_mig.get("timeout")
+                    if isinstance(mt_mig, int) and not isinstance(mt_mig, bool) and mt_mig >= 1:
+                        migrations["timeout"] = mt_mig
+                raw_con = raw.get("contracts")
+                if isinstance(raw_con, dict):
+                    for bkey in ("enabled", "allowBreaking"):
+                        if isinstance(raw_con.get(bkey), bool):
+                            contracts[bkey] = raw_con[bkey]
+                    cp = raw_con.get("paths")
+                    if isinstance(cp, list):
+                        contracts["paths"] = [p.strip().replace("\\", "/") for p in cp if isinstance(p, str) and p.strip()]
+                    cc = raw_con.get("command")
+                    if isinstance(cc, str) and cc.strip():
+                        contracts["command"] = cc.strip()
+                    ct = raw_con.get("timeout")
+                    if isinstance(ct, int) and not isinstance(ct, bool) and ct >= 1:
+                        contracts["timeout"] = ct
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -491,6 +586,10 @@ def load_factory_config(target: Path) -> dict:
         "context": context_cfg,
         "reviewPolicy": review_policy,
         "modelPolicy": model_policy,
+        "prLoop": pr_loop,
+        "supplyChain": supply_chain,
+        "migrations": migrations,
+        "contracts": contracts,
     }
 
 
