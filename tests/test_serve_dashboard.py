@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -236,8 +237,13 @@ class TestServeDashboard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            clean_env = {k: v for k, v in os.environ.items() if k != "SPECFORGE_NO_OPEN"}
+            clean_env["DISPLAY"] = ":0"
             try:
-                with mock.patch.object(serve_dashboard.webbrowser, "open", return_value=True) as open_mock:
+                with (
+                    mock.patch.dict(os.environ, clean_env, clear=True),
+                    mock.patch.object(serve_dashboard.webbrowser, "open", return_value=True) as open_mock,
+                ):
                     res1 = serve_dashboard.ensure_dashboard_server(root, host="127.0.0.1", port=0, open_browser=True)
                     self.assertTrue(res1["ok"])
                     self.assertFalse(res1["alreadyRunning"])
@@ -251,6 +257,32 @@ class TestServeDashboard(unittest.TestCase):
                     open_mock.assert_called_once()
             finally:
                 serve_dashboard.stop_dashboard_server(root)
+
+    def test_open_browser_safe_respects_headless_linux_and_opt_out(self) -> None:
+        from unittest import mock
+
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import serve_dashboard  # type: ignore
+
+        url = "http://127.0.0.1:8000/factory/dashboard.html"
+        with mock.patch.object(serve_dashboard.webbrowser, "open", return_value=True) as open_mock:
+            with mock.patch.dict(os.environ, {"SPECFORGE_NO_OPEN": "1", "DISPLAY": ":0"}, clear=True):
+                self.assertFalse(serve_dashboard._open_browser_safe(url))
+            open_mock.assert_not_called()
+
+            with (
+                mock.patch.object(serve_dashboard.sys, "platform", "linux"),
+                mock.patch.dict(os.environ, {}, clear=True),
+            ):
+                self.assertFalse(serve_dashboard._open_browser_safe(url))
+            open_mock.assert_not_called()
+
+            with (
+                mock.patch.object(serve_dashboard.sys, "platform", "linux"),
+                mock.patch.dict(os.environ, {"DISPLAY": ":0"}, clear=True),
+            ):
+                self.assertTrue(serve_dashboard._open_browser_safe(url))
+            open_mock.assert_called_once_with(url)
 
     def test_dashboard_config_defaults_and_validation(self) -> None:
         sys.path.insert(0, str(SCRIPTS_DIR))
