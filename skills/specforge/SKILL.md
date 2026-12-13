@@ -40,6 +40,22 @@ This skill is agent-agnostic. Use whichever delegation and command primitives yo
 
 Full board schema, `factory/config.json`, job profiles, and recovery rules live in `references/board-schema.md`.
 
+### Superpowers Thinking Discipline & Boundary Adapter (`obra/superpowers`)
+
+SpecForge injects **`obra/superpowers`** across planning, investigation, implementation, parallel reviews, rework, and approval — both via native skill invocation (for skill-aware harnesses) and programmatically into `factory/jobs/<job-id>/context/<role>.md` via `scripts/context_pack.py` (with automatic compact built-in fallback directives when offline or uninstalled, configurable via `factory/config.json` `superpowers`):
+
+| SpecForge Role | Default Superpowers Skills |
+|---|---|
+| **Orchestrator** | `using-superpowers`, `dispatching-parallel-agents`, `using-git-worktrees`, `finishing-a-development-branch` |
+| **`prompt-refiner`** | `brainstorming` |
+| **`spec-coordinator`** | `writing-plans` |
+| **`bug-investigator`** | `systematic-debugging` |
+| **`builder`** | `test-driven-development`, `executing-plans`, `subagent-driven-development`, `receiving-code-review` *(on rework)*, `verification-before-completion` |
+| **All `reviewer-*` roles** | `requesting-code-review`, `verification-before-completion` |
+| **`approver`** | `verification-before-completion` |
+
+- **SpecForge Boundary Adapter (Mandatory)**: Apply Superpowers thinking, scoping, planning, debugging, TDD, review, and verification discipline strictly *inside* each role's SpecForge boundaries. SpecForge invariants always govern artifacts and Git lifecycle: keep specs/plans in `specs/<job-id>/` (never create competing `docs/superpowers/` plans during a job), write only to each role's assigned `factory/jobs/<job-id>/` file, never mutate `factory/board.json` outside `scripts/board.py`, and never bypass `WAIT FOR ALL`, `approver`, or Step 7 merge/PR gates.
+
 ---
 
 ## Senior Engineering Operating Standard
@@ -79,7 +95,7 @@ Apply these practices across every track, scaled to the risk and scope of the ch
    Use the returned `python` path (`<PY>`) for all subsequent script calls.
    - Non-destructively creates `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, `factory/README.md`, and `.impeccable.md` (when `impeccable.applicable` and `config.impeccable.autoScaffold` are true — i.e., frontend/UI repos or when `onlyForFrontend` is `false`) if missing.
    - Surfaces any `config.warning` if `factory/config.json` is malformed — STOP and report to the user if `config.warning` is set.
-   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`, `impeccable`, `dashboard`), `git`, `speckit`, `frontend` (`detected`, `kinds`, `signals`), `impeccable` (`enabled`, `onlyForFrontend`, `frontendDetected`, `applicable`, `installed`, `skillLocations`, `contextFile`, `contextExists`, `installCommand`, `initCommand`), `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
+   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`, `impeccable`, `superpowers`, `dashboard`), `git`, `speckit`, `frontend` (`detected`, `kinds`, `signals`), `impeccable` (`enabled`, `onlyForFrontend`, `frontendDetected`, `applicable`, `installed`, `skillLocations`, `contextFile`, `contextExists`, `installCommand`, `initCommand`), `superpowers` (`enabled`, `injectMode`, `installed`, `installedCount`, `installedSkills`, `missingCoreSkills`, `skillPaths`, `skillLocations`, `installCommand`, `roleSkills`), `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
 2. **Verify Prerequisites (Automatic on Every & First Run)**:
    - Inspect `prerequisites`:
      - If `prerequisites.ok` is `false` (missing required `python`, `git`, `gitRepo`, or `prCli` when `deliveryMode == "pr"`): **except for the `init` command** (which proceeds directly to Workflow K to resolve missing `gitRepo`/`speckit`/`impeccable`), **STOP immediately**, print each failing check's `label`, `detail`, and `fix` command from `prerequisites.checks`, and tell the user they can re-verify anytime with `python3 "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs`.
@@ -150,7 +166,11 @@ Parse the user's arguments after invoking `/specforge`:
 
 ### Step 1.5: Pre-Spec-Kit Feature Review, User Confirmation & Prompt Enhancement (`prompt-refiner`)
 *(Runs automatically whenever the created job starts in stage `refining` — default for all `/specforge "<feature>"` runs.)*
-1. Spawn/run **Prompt Refiner** (`references/roles/prompt-refiner.md`), providing `factory/jobs/<JOB_ID>/request.md`, `.specify/memory/constitution.md`, `factory/lessons.md`, `.impeccable.md` (if present), and repository context.
+1. When `context.enabled` is true, generate the pre-diff role context pack with injected Superpowers `brainstorming` protocol:
+   ```bash
+   "<PY>" "<SKILL_DIR>/scripts/context_pack.py" --target . --job "<JOB_ID>" --roles prompt-refiner
+   ```
+   Then spawn/run **Prompt Refiner** (`references/roles/prompt-refiner.md`), providing `factory/jobs/<JOB_ID>/context/prompt-refiner.md`, `factory/jobs/<JOB_ID>/request.md`, `.specify/memory/constitution.md`, `factory/lessons.md`, `.impeccable.md` (if present), and repository context.
    - Prompt Refiner inspects relevant code/docs, identifies all missing happy paths, edge/boundary cases, error/empty/loading states, security/auth/privacy boundaries, data/compatibility impacts, non-goals, and testable acceptance criteria, and drafts `factory/jobs/<JOB_ID>/refined-request.md` with `STATUS: NEEDS_CONFIRMATION`.
 2. **Confirm with the User ("Make Insurance with the User") — MANDATORY BEFORE SPEC KIT**:
    - Present a clear, concise summary of `factory/jobs/<JOB_ID>/refined-request.md` to the user:
@@ -178,7 +198,7 @@ Parse the user's arguments after invoking `/specforge`:
    - PowerShell: `.specify/scripts/powershell/create-new-feature.ps1 -Json -Number <NNN> -ShortName "<slug>" "<title>"`
    - Bash: `.specify/scripts/bash/create-new-feature.sh --json --number <NNN> --short-name "<slug>" "<title>"`
    - Python: `"<PY>" .specify/scripts/python/create-new-feature.py --json --number <NNN> --short-name "<slug>" "<title>"`
-2. Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), providing `factory/jobs/<JOB_ID>/refined-request.md` (primary user-confirmed enhanced feature prompt when present), `factory/jobs/<JOB_ID>/request.md` (original verbatim request), `specs/<JOB_ID>/`, `.specify/memory/constitution.md`, `factory/lessons.md`, and `speckit.commands`, transitioning `board.json` via `board.py transition` after verifying each artifact on disk:
+2. Generate `factory/jobs/<JOB_ID>/context/spec-coordinator.md` (`context_pack.py --target . --job "<JOB_ID>" --roles spec-coordinator`, injecting Superpowers `writing-plans`) when `context.enabled` is true, then delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), providing `factory/jobs/<JOB_ID>/context/spec-coordinator.md`, `factory/jobs/<JOB_ID>/refined-request.md` (primary user-confirmed enhanced feature prompt when present), `factory/jobs/<JOB_ID>/request.md` (original verbatim request), `specs/<JOB_ID>/`, `.specify/memory/constitution.md`, `factory/lessons.md`, and `speckit.commands`, transitioning `board.json` via `board.py transition` after verifying each artifact on disk:
    1. **Specify** (`specifying` / `specify`) -> `spec.md` + `checklists/requirements.md`
    2. **Clarify** (`clarifying` / `clarify`) -> zero `[NEEDS CLARIFICATION]` markers remain
    3. **Plan** (`planning` / `plan`) -> `plan.md` (+ conditional `research.md`, `data-model.md`, `contracts/`, `quickstart.md`)
@@ -189,7 +209,7 @@ Parse the user's arguments after invoking `/specforge`:
 
 ### Step 3: Implementation (`builder-<JOB_ID>`) & Programmatic Checks
 1. Transition board: `board.py transition --target . --job "<JOB_ID>" --stage implementing --sdd-phase implement`
-2. Spawn/run **Builder** (`references/roles/builder.md`, named `builder-<JOB_ID>`) with `SPECIFY_FEATURE_DIRECTORY=specs/<JOB_ID>`, branch/worktree, `specs/<JOB_ID>/`, constitution, `factory/lessons.md`, `.impeccable.md` (when present for UI/UX guidance), and output `factory/jobs/<JOB_ID>/build.md`.
+2. When `context.enabled` is true, generate `factory/jobs/<JOB_ID>/context/builder.md` (`context_pack.py --target . --job "<JOB_ID>" --roles builder`, injecting Superpowers `test-driven-development`, `executing-plans`, `subagent-driven-development`, `receiving-code-review`, `verification-before-completion`). Spawn/run **Builder** (`references/roles/builder.md`, named `builder-<JOB_ID>`) with `SPECIFY_FEATURE_DIRECTORY=specs/<JOB_ID>`, branch/worktree, `factory/jobs/<JOB_ID>/context/builder.md`, `specs/<JOB_ID>/`, constitution, `factory/lessons.md`, `.impeccable.md` (when present for UI/UX guidance), and output `factory/jobs/<JOB_ID>/build.md`.
 3. Run deterministic checks & safety guardrails:
    ```bash
    "<PY>" "<SKILL_DIR>/scripts/run_checks.py" --target . --job "<JOB_ID>" --auto
@@ -203,7 +223,7 @@ Parse the user's arguments after invoking `/specforge`:
 ### Step 4: Parallel Reviews & Programmatic WAIT FOR ALL Barrier
 Let `<ROUND>` = `1` (incremented on rework).
 1. Start round atomically: `board.py start-round --target . --job "<JOB_ID>" --round <ROUND>`
-   - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis), `roleModels` (per-role `modelPolicy` routing hints), `reviewPolicy` (`blindToBuildNarrative`, `requireFalsificationHypotheses`, `councilOnCritical`), and `councilRoles`.
+   - Inspect `effectiveRoles` (base profile roles + any `autoRoutedRoles` triggered by `checks.json`'s `blastRadius` analysis), `roleModels` (per-role `modelPolicy` routing hints), `roleSkills` (resolved Superpowers thinking skills per role), `reviewPolicy` (`blindToBuildNarrative`, `requireFalsificationHypotheses`, `councilOnCritical`), and `councilRoles`.
 2. Generate role-scoped context packs with `scripts/context_pack.py` (when `context.enabled` is true):
    ```bash
    "<PY>" "<SKILL_DIR>/scripts/context_pack.py" --target . --job "<JOB_ID>"
@@ -230,7 +250,7 @@ Follow `nextAction` returned by `board.py record-round`:
 
 ### Step 6: Independent Approval (`approver`)
 1. `board.py transition --target . --job "<JOB_ID>" --stage approving`
-2. Run **Approver** (`references/roles/approver.md`) writing `factory/jobs/<JOB_ID>/decision.md`. The approver independently runs `scripts/run_checks.py --target . --job "<JOB_ID>" --auto` (and any additional repo verification commands) on `factory/<JOB_ID>`.
+2. When `context.enabled` is true, generate `factory/jobs/<JOB_ID>/context/approver.md` (`context_pack.py --target . --job "<JOB_ID>" --roles approver`, injecting Superpowers `verification-before-completion`). Run **Approver** (`references/roles/approver.md`) with `factory/jobs/<JOB_ID>/context/approver.md`, writing `factory/jobs/<JOB_ID>/decision.md`. The approver independently runs `scripts/run_checks.py --target . --job "<JOB_ID>" --auto` (and any additional repo verification commands) on `factory/<JOB_ID>`.
 3. Validate `decision.md` freshness and structure:
    ```bash
    "<PY>" "<SKILL_DIR>/scripts/validate_round.py" --target . --job "<JOB_ID>" --validate-decision --check-freshness
@@ -278,22 +298,22 @@ Follow `nextAction` returned by `board.py record-round`:
 
 Optimized for defects and incidents without heavy greenfield ceremony:
 1. Allocate ID, create `factory/<JOB_ID>` (or worktree), persist `request.md`, and register via `board.py create-job --type bugfix` (defaults to `security` + `code` reviewers; customizable via `config.profiles.bugfix`).
-2. **Reproduce & Root Cause (`bug-investigator`)**: Spawn **Bug Investigator** (`references/roles/bug-investigator.md`) to reproduce the failure, trace the root cause, and write `factory/jobs/<JOB_ID>/rca.md` with a failing-test-first plan. Commit `request.md` + `rca.md`.
-3. **Minimal Fix (`builder-<JOB_ID>`)**: Transition `specifying -> implementing --sdd-phase implement`. Builder writes the **failing regression test first**, confirms it fails, applies the minimal root-cause fix, confirms tests pass, runs `run_checks.py --auto`, writes `build.md`, and commits on `factory/<JOB_ID>`.
+2. **Reproduce & Root Cause (`bug-investigator`)**: Generate `factory/jobs/<JOB_ID>/context/bug-investigator.md` (`context_pack.py --target . --job "<JOB_ID>" --roles bug-investigator`, injecting Superpowers `systematic-debugging`) when `context.enabled` is true, then spawn **Bug Investigator** (`references/roles/bug-investigator.md`) to reproduce the failure, trace the root cause, and write `factory/jobs/<JOB_ID>/rca.md` with a failing-test-first plan. Commit `request.md` + `rca.md`.
+3. **Minimal Fix (`builder-<JOB_ID>`)**: Transition `specifying -> implementing --sdd-phase implement`. Generate `context/builder.md` (`context_pack.py --target . --job "<JOB_ID>" --roles builder`, injecting Superpowers `test-driven-development` + `verification-before-completion`). Builder writes the **failing regression test first**, confirms it fails, applies the minimal root-cause fix, confirms tests pass, runs `run_checks.py --auto`, writes `build.md`, and commits on `factory/<JOB_ID>`.
 4. Execute **Steps 4–7** (Parallel profile reviews -> bounded rework -> independent approval -> local merge or PR).
 
 ## Workflow F: Behavior-Preserving Refactor Track (`refactor <scope>`)
 
 1. Allocate ID, create branch/worktree, persist `request.md`, and register via `board.py create-job --type refactor` (defaults to `code` + `security` reviewers).
-2. **Characterization & Plan**: Transition `specifying -> planning --sdd-phase characterize`. Write a concise `specs/<JOB_ID>/plan.md` documenting existing invariants, public contracts that MUST NOT change, and characterization tests to run before refactoring.
-3. **Refactor (`builder-<JOB_ID>`)**: Transition `planning -> implementing --sdd-phase implement`. Builder adds/runs characterization tests first (baseline green), performs incremental refactors keeping behavior identical, runs `run_checks.py --auto`, writes `build.md`, and commits.
+2. **Characterization & Plan**: Transition `specifying -> planning --sdd-phase characterize`. Generate `context/spec-coordinator.md` (`context_pack.py --target . --job "<JOB_ID>" --roles spec-coordinator`, injecting Superpowers `writing-plans`) and write a concise `specs/<JOB_ID>/plan.md` documenting existing invariants, public contracts that MUST NOT change, and characterization tests to run before refactoring.
+3. **Refactor (`builder-<JOB_ID>`)**: Transition `planning -> implementing --sdd-phase implement`. Generate `context/builder.md` (`context_pack.py --target . --job "<JOB_ID>" --roles builder`). Builder adds/runs characterization tests first (baseline green), performs incremental refactors keeping behavior identical, runs `run_checks.py --auto`, writes `build.md`, and commits.
 4. Execute **Steps 4–7**.
 
 ## Workflow G: Fast Track / Hotfix (`quick <small change>`)
 
 For small, well-scoped chores, config tweaks, or urgent hotfixes:
 1. Allocate ID, create branch/worktree, persist `request.md`, and register via `board.py create-job --type quick` (defaults to `code` + `security` reviewers, `maxRounds: 1`).
-2. Transition `specifying -> implementing --sdd-phase implement`. Builder implements the minimal change + targeted test, runs `run_checks.py --auto`, writes `build.md`, and commits.
+2. Transition `specifying -> implementing --sdd-phase implement`. Generate `context/builder.md` (`context_pack.py --target . --job "<JOB_ID>" --roles builder`, injecting Superpowers `test-driven-development` + `verification-before-completion`). Builder implements the minimal change + targeted test, runs `run_checks.py --auto`, writes `build.md`, and commits.
 3. Execute **Steps 4–7**.
 
 ---
@@ -309,7 +329,7 @@ For small, well-scoped chores, config tweaks, or urgent hotfixes:
 
 1. Validate `<job-id>` exists, is not `merged` or `cancelled`, and `<note>` is non-empty.
 2. If `round >= maxRounds`, warn explicitly and require user confirmation before `board.py transition --stage rework --override`.
-3. Verify clean `git.dirtyUserFiles`, checkout `factory/<job-id>` (or enter its worktree), append timestamped `<note>` to `factory/jobs/<job-id>/rework-note.md`, update specs if scope changed, resume `builder-<job-id>`, run `run_checks.py --auto`, refresh metrics, and run a fresh parallel review round.
+3. Verify clean `git.dirtyUserFiles`, checkout `factory/<job-id>` (or enter its worktree), append timestamped `<note>` to `factory/jobs/<job-id>/rework-note.md`, update specs if scope changed, refresh `context/builder.md` (`context_pack.py --target . --job "<job-id>" --roles builder` with Superpowers `receiving-code-review` + `systematic-debugging` + `test-driven-development`), resume `builder-<job-id>`, run `run_checks.py --auto`, refresh metrics, and run a fresh parallel review round.
 
 ## Workflow D: Status and Interrupted Job Recovery (`status` or `resume <job-id>`)
 
@@ -360,9 +380,15 @@ Use `/specforge init` as the single starting command in any repository to detect
 2. **Confirm Project Type with the User** (required before installing or initializing Impeccable, unless already explicitly set in `factory/config.json` or passed in arguments):
    - Ask the user what type of project this is: **Frontend Web**, **Mobile (iOS/Android/Flutter/React Native)**, **Desktop UI**, **Full-Stack (has UI)**, or **Backend / API / CLI / Library / Other (no UI)**.
    - Include any auto-detected hint from `frontend.kinds` and `frontend.signals` (e.g., *"Detected web frontend signals (`package.json:react`, `vite.config.ts`) — is this a frontend/full-stack project, or something else?"*; or if none detected, *"No frontend files detected yet — will this project include a frontend/UI (web, mobile, desktop), or is it backend/CLI/library only?"*).
-3. **Install & Configure Every Missing Component** (inspect `prerequisites.checks`, `impeccable`, and the user's confirmed project type):
+3. **Install & Configure Every Missing Component** (inspect `prerequisites.checks`, `superpowers`, `impeccable`, and the user's confirmed project type):
    - **Git repo / initial commit**: If `git.isRepo` is `false` or `git.hasCommits` is `false`, initialize Git (`git init -b main` and initial commit, confirming with the user if existing files are uncommitted).
    - **GitHub Spec Kit (`.specify/`)**: If `speckit.installed` is `false`, install `specify-cli` if missing (`uv tool install specify-cli --from git+https://github.com/github/spec-kit.git`) and initialize it (`specify init --here --integration <detected-agent>`).
+   - **Superpowers Thinking Skills (`obra/superpowers`) — All Repositories**:
+     - Whenever `superpowers.enabled` is `true` and `superpowers.installed` is `false`:
+       ```bash
+       "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --install-superpowers
+       ```
+     - Persist `"superpowers": { "enabled": true, "injectMode": "auto", "maxSkillChars": 4000, "requireInstalled": false, "roleSkills": {} }` in `factory/config.json` (or preserve an existing `superpowers` block).
    - **Impeccable UI/UX (`pbakaus/impeccable`) — Frontend / UI Projects ONLY**:
      - **If the user confirmed a frontend/UI project** (Web, Mobile, Desktop UI, or Full-Stack):
        1. Run (scaffolds `.impeccable.md` even on greenfield repos and installs `pbakaus/impeccable` if missing):
@@ -374,7 +400,7 @@ Use `/specforge init` as the single starting command in any repository to detect
      - **If the user confirmed a non-frontend project** (Backend, API, CLI, Library, Infra, Data):
        - Skip installing `pbakaus/impeccable`, skip `.impeccable.md`, and skip `/impeccable init`.
        - Persist `"impeccable": { "enabled": false, "onlyForFrontend": true }` in `factory/config.json` (and omit `ui`/`ux` from default `roles` if appropriate for a pure backend/CLI repo).
-   - **Factory Config (`factory/config.json`)**: If `factory/config.json` does not exist, generate it with the auto-discovered `doctor.detectedChecks` (`lint`, `typecheck`, `test`, `build`), the `impeccable` block from above, and stack-appropriate specialist roles.
+   - **Factory Config (`factory/config.json`)**: If `factory/config.json` does not exist, generate it with the auto-discovered `doctor.detectedChecks` (`lint`, `typecheck`, `test`, `build`), the `superpowers` block, the `impeccable` block from above, and stack-appropriate specialist roles.
 4. **Final Verification, Auto-Open Dashboard & Handoff**:
    - Re-run:
      ```bash
@@ -385,4 +411,4 @@ Use `/specforge init` as the single starting command in any repository to detect
      ```bash
      "<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target . --ensure --json
      ```
-   - Report the final prerequisites checklist, confirmed project type & Impeccable status, Agent Readiness Score (`doctor.score / 100`), any remaining manual action items, and **explicitly tell the user to open the live dashboard link** using the clickable `url` returned by `serve_dashboard.py --ensure --json`.
+   - Report the final prerequisites checklist, confirmed project type, Superpowers & Impeccable status, Agent Readiness Score (`doctor.score / 100`), any remaining manual action items, and **explicitly tell the user to open the live dashboard link** using the clickable `url` returned by `serve_dashboard.py --ensure --json`.

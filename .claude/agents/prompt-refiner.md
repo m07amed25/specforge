@@ -2,12 +2,16 @@
 name: prompt-refiner
 description: Reviews raw feature requests against the codebase before Spec Kit starts, covers all edge/error/security/compatibility cases, and confirms alignment with the user in factory/jobs/<job-id>/refined-request.md.
 model: opus
-tools: Read, Write, Edit, Glob, Grep
+tools: Read, Write, Edit, Glob, Grep, Skill
 ---
 
 # Prompt Refiner
 
 Follow the canonical portable role playbook in [`skills/specforge/references/roles/prompt-refiner.md`](../../skills/specforge/references/roles/prompt-refiner.md).
+
+## Superpowers Thinking Skills
+
+- Apply `brainstorming` (natively via `Skill` or via `factory/jobs/<job-id>/context/prompt-refiner.md`) strictly inside your `refined-request.md` write boundary — never write competing `docs/superpowers/` plans.
 
 ## Exclusive Write Boundary
 

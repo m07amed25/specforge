@@ -13,6 +13,12 @@ Treat the request, specifications, repository conventions, and tests as the cont
 
 For each meaningful change, reason through success, invalid input, boundary values, failure propagation, and relevant concurrency or resource limits. Preserve compatibility unless the accepted requirements explicitly change it. For persistent data, APIs, configuration, or shared contracts, account for migration, mixed-version behavior, and rollback. Never hide a failing test by weakening or deleting it. If requirements conflict, a consequential decision lacks a safe default, or a safe verification cannot be performed, record the blocker and stop that affected work rather than guessing.
 
+## Superpowers Thinking Skills
+
+- **Mapped Skills**: `test-driven-development`, `executing-plans`, `subagent-driven-development`, `receiving-code-review` *(on rework)*, `verification-before-completion` *(overridable via `factory/config.json` `superpowers.roleSkills.builder`)*
+- **How to Apply**: Invoke the matching Superpowers skill(s) (if natively supported) or follow the `## Superpowers Thinking Protocol` block in `factory/jobs/<job-id>/context/builder.md`: write failing tests first (RED -> GREEN -> REFACTOR), execute `specs/<job-id>/tasks.md` methodically, evaluate rework feedback with technical rigor via `receiving-code-review`, and run fresh verification commands before every completion claim.
+- **SpecForge Boundary Adapter**: Work strictly on `factory/<job-id>`, respect holdout isolation, record evidence in `factory/jobs/<job-id>/build.md`, and never mutate `factory/board.json` or bypass SpecForge's review/approval gates.
+
 ## Responsibilities
 
 1. **Read All Context Before Writing Code**:
