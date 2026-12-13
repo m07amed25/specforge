@@ -598,6 +598,94 @@ class TestBoardCLI(unittest.TestCase):
             self.assertIn("Fix login timeout", cl_out["markdown"])
             self.assertNotIn("Temp experiment", cl_out["markdown"])
 
+    def test_create_job_and_start_round_emit_role_skills_with_overrides(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_repo_with_factory(root)
+            (root / "factory" / "config.json").write_text(
+                json.dumps(
+                    {
+                        "superpowers": {
+                            "enabled": True,
+                            "roleSkills": {
+                                "prompt-refiner": ["brainstorming", "writing-plans"],
+                                "security": ["requesting-code-review"],
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            created = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "create-job",
+                    "--target",
+                    str(root),
+                    "--id",
+                    "001-sp-board",
+                    "--title",
+                    "Superpowers board test",
+                    "--type",
+                    "bugfix",
+                ],
+                root,
+            )
+            self.assertEqual(created.returncode, 0, created.stderr)
+            created_data = json.loads(created.stdout)
+            self.assertIn("roleSkills", created_data)
+            self.assertEqual(created_data["roleSkills"]["prompt-refiner"], ["brainstorming", "writing-plans"])
+            self.assertEqual(created_data["roleSkills"]["bug-investigator"], ["systematic-debugging"])
+            self.assertEqual(created_data["roleSkills"]["security"], ["requesting-code-review"])
+            self.assertEqual(
+                created_data["roleSkills"]["code"],
+                ["requesting-code-review", "verification-before-completion"],
+            )
+
+            run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "transition", "--target", str(root), "--job", "001-sp-board", "--stage", "implementing"],
+                root,
+            )
+            started = run_cmd(
+                [sys.executable, str(BOARD_SCRIPT), "start-round", "--target", str(root), "--job", "001-sp-board", "--round", "1"],
+                root,
+            )
+            self.assertEqual(started.returncode, 0, started.stderr)
+            started_data = json.loads(started.stdout)
+            self.assertIn("roleSkills", started_data)
+            self.assertEqual(started_data["roleSkills"]["security"], ["requesting-code-review"])
+            self.assertEqual(
+                started_data["roleSkills"]["code"],
+                ["requesting-code-review", "verification-before-completion"],
+            )
+
+            # Disabled superpowers returns empty skill lists
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            created_off = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "create-job",
+                    "--target",
+                    str(root),
+                    "--id",
+                    "002-sp-off",
+                    "--title",
+                    "Disabled superpowers test",
+                    "--type",
+                    "quick",
+                ],
+                root,
+            )
+            self.assertEqual(created_off.returncode, 0, created_off.stderr)
+            off_skills = json.loads(created_off.stdout)["roleSkills"]
+            self.assertTrue(all(v == [] for v in off_skills.values()))
+
 
 if __name__ == "__main__":
     unittest.main()
