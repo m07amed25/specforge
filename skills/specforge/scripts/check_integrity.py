@@ -167,6 +167,8 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
         text = p.read_text(encoding="utf-8")
         if "`the repo's native Spec Kit `" in text:
             failures.append(f"Broken nested backtick text in {fname}")
+        if "## Superpowers Thinking Skills" not in text:
+            failures.append(f"Missing '## Superpowers Thinking Skills' section in {fname}")
         if fname in REVIEWER_ROLES:
             if "VERDICT: PASS" not in text or "VERDICT: CHANGES" not in text:
                 failures.append(f"Missing verdict contract in {fname}")

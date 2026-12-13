@@ -34,6 +34,7 @@ from init_factory import (  # noqa: E402
     load_factory_config,
     resolve_job_profile,
     resolve_model_for_role,
+    resolve_superpowers_for_role,
     run_git,
 )
 from validate_round import inspect_decision, inspect_refined_request, inspect_round  # noqa: E402
@@ -371,7 +372,18 @@ def cmd_create_job(args: argparse.Namespace) -> int:
     }
     board["jobs"].append(job)
     save_board_atomic(board_path, board)
-    print(json.dumps({"ok": True, "job": job}, indent=2))
+    role_skills: dict[str, list[str]] = {}
+    for role_key in (
+        "orchestrator",
+        "prompt-refiner",
+        "spec-coordinator",
+        "bug-investigator",
+        "builder",
+        "approver",
+        *profile["roles"],
+    ):
+        role_skills[role_key] = resolve_superpowers_for_role(config, role_key)
+    print(json.dumps({"ok": True, "roleSkills": role_skills, "job": job}, indent=2))
     return 0
 
 
@@ -716,10 +728,12 @@ def cmd_start_round(args: argparse.Namespace) -> int:
 
     review_policy = config.get("reviewPolicy", {})
     role_models: dict[str, str] = {}
+    role_skills: dict[str, list[str]] = {}
     for role in roles:
         m = resolve_model_for_role(config, role)
         if m:
             role_models[role] = m
+        role_skills[role] = resolve_superpowers_for_role(config, role)
 
     risk_tier = None
     if isinstance(checks_data, dict):
@@ -741,6 +755,7 @@ def cmd_start_round(args: argparse.Namespace) -> int:
                 "effectiveRoles": roles,
                 "autoRoutedRoles": auto_routed,
                 "roleModels": role_models,
+                "roleSkills": role_skills,
                 "reviewPolicy": review_policy,
                 "councilRoles": council_roles,
                 "job": job,

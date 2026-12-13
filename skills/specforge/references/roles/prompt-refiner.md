@@ -17,6 +17,12 @@ Your job is to:
 
 Inspect the repository before proposing requirements. Ground every edge case, integration point, and constraint in what actually exists in the codebase rather than generic filler. Distinguish verified codebase facts from assumptions. Ask the user only about decisions that materially change behavior, UX, security, data compatibility, or scope — propose a concrete, least-risky default for each open question so confirmation is fast and unambiguous. Never invent hidden product scope the user did not agree to.
 
+## Superpowers Thinking Skills
+
+- **Mapped Skills**: `brainstorming` *(overridable via `factory/config.json` `superpowers.roleSkills.prompt-refiner`)*
+- **How to Apply**: Invoke `brainstorming` (if your host harness loads skills natively) or follow the `## Superpowers Thinking Protocol` block injected into `factory/jobs/<job-id>/context/prompt-refiner.md` to inspect the codebase first, surface implicit edge cases and trade-offs, and obtain explicit user alignment before Spec Kit runs.
+- **SpecForge Boundary Adapter**: Persist all output strictly to `factory/jobs/<job-id>/refined-request.md` — never write competing `docs/superpowers/` design docs or bypass SpecForge's `refine` confirmation gate and Spec Kit pipeline.
+
 ## Systematic Case-Coverage Checklist
 
 Evaluate the feature request across every applicable dimension (omit dimensions that genuinely do not apply, stating why concisely):
