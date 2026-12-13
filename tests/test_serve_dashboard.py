@@ -89,6 +89,16 @@ class TestServeDashboard(unittest.TestCase):
                         self.assertIn("feature.py", diff_data["stat"])
                         self.assertIn("print('ok')", diff_data["diff"])
 
+                    # Health includes repoRoot, port, pid
+                    with urllib.request.urlopen(f"{base_url}/api/health") as r:
+                        self.assertEqual(r.status, 200)
+                        health = json.loads(r.read().decode("utf-8"))
+                        self.assertTrue(health["ok"])
+                        self.assertEqual(health["mode"], "specforge-server")
+                        self.assertEqual(Path(health["repoRoot"]).resolve(), root.resolve())
+                        self.assertEqual(health["port"], port)
+                        self.assertIsInstance(health["pid"], int)
+
                     # Traversal rejected
                     with self.assertRaises(urllib.error.HTTPError) as ctx:
                         urllib.request.urlopen(f"{base_url}/api/diff/..%2Fbad")
@@ -98,6 +108,174 @@ class TestServeDashboard(unittest.TestCase):
                     server.server_close()
             finally:
                 run_cmd(["git", "worktree", "remove", "--force", str(wt)], root)
+
+    def test_ensure_starts_background_reuses_same_repo_and_stops_cleanly(self) -> None:
+        server_script = SCRIPTS_DIR / "serve_dashboard.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_cmd(["git", "init", "-b", "main"], root)
+            run_cmd(["git", "config", "user.name", "Test User"], root)
+            run_cmd(["git", "config", "user.email", "test@example.com"], root)
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            run_cmd(["git", "add", "."], root)
+            run_cmd(["git", "commit", "-m", "init factory"], root)
+
+            try:
+                first = run_cmd(
+                    [sys.executable, str(server_script), "--target", str(root), "--ensure", "--port", "0", "--no-open", "--json"],
+                    root,
+                )
+                self.assertEqual(first.returncode, 0, first.stderr)
+                data1 = json.loads(first.stdout)
+                self.assertTrue(data1["ok"])
+                self.assertTrue(data1["running"])
+                self.assertFalse(data1["alreadyRunning"])
+                self.assertFalse(data1["browserOpened"])
+                self.assertGreater(data1["port"], 0)
+                self.assertTrue(data1["url"].endswith("/factory/dashboard.html"))
+                self.assertIn(data1["url"], data1["message"])
+
+                # Dashboard is actually live over HTTP
+                with urllib.request.urlopen(data1["url"]) as resp:
+                    self.assertEqual(resp.status, 200)
+                    self.assertIn("SpecForge", resp.read().decode("utf-8"))
+
+                # No untracked files created inside repo
+                status_git = run_cmd(["git", "status", "--porcelain"], root)
+                self.assertEqual(status_git.stdout.strip(), "")
+
+                # Second --ensure reuses existing server instead of spawning a duplicate
+                second = run_cmd(
+                    [sys.executable, str(server_script), "--target", str(root), "--ensure", "--port", "0", "--no-open", "--json"],
+                    root,
+                )
+                self.assertEqual(second.returncode, 0, second.stderr)
+                data2 = json.loads(second.stdout)
+                self.assertTrue(data2["ok"])
+                self.assertTrue(data2["running"])
+                self.assertTrue(data2["alreadyRunning"])
+                self.assertEqual(data2["url"], data1["url"])
+                self.assertEqual(data2["pid"], data1["pid"])
+
+                # --status reports running
+                st = run_cmd(
+                    [sys.executable, str(server_script), "--target", str(root), "--status", "--json"],
+                    root,
+                )
+                self.assertEqual(st.returncode, 0, st.stderr)
+                st_data = json.loads(st.stdout)
+                self.assertTrue(st_data["running"])
+                self.assertEqual(st_data["pid"], data1["pid"])
+            finally:
+                stopped = run_cmd(
+                    [sys.executable, str(server_script), "--target", str(root), "--stop", "--json"],
+                    root,
+                )
+                self.assertEqual(stopped.returncode, 0, stopped.stderr)
+                stop_data = json.loads(stopped.stdout)
+                self.assertTrue(stop_data["ok"])
+                self.assertTrue(stop_data["stopped"])
+
+            st_after = run_cmd(
+                [sys.executable, str(server_script), "--target", str(root), "--status", "--json"],
+                root,
+            )
+            self.assertEqual(st_after.returncode, 0, st_after.stderr)
+            self.assertFalse(json.loads(st_after.stdout)["running"])
+
+    def test_ensure_picks_free_port_when_preferred_port_belongs_to_other_repo(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import serve_dashboard  # type: ignore
+
+        server_script = SCRIPTS_DIR / "serve_dashboard.py"
+        with tempfile.TemporaryDirectory() as tmp_a, tempfile.TemporaryDirectory() as tmp_b:
+            repo_a = Path(tmp_a)
+            repo_b = Path(tmp_b)
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(repo_a)], repo_a)
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(repo_b)], repo_b)
+
+            server_a = serve_dashboard.create_server(repo_a, host="127.0.0.1", port=0)
+            busy_port = server_a.server_address[1]
+            thread_a = threading.Thread(target=server_a.serve_forever, daemon=True)
+            thread_a.start()
+            try:
+                res_b = run_cmd(
+                    [
+                        sys.executable,
+                        str(server_script),
+                        "--target",
+                        str(repo_b),
+                        "--ensure",
+                        "--port",
+                        str(busy_port),
+                        "--no-open",
+                        "--json",
+                    ],
+                    repo_b,
+                )
+                self.assertEqual(res_b.returncode, 0, res_b.stderr)
+                data_b = json.loads(res_b.stdout)
+                self.assertTrue(data_b["ok"])
+                self.assertFalse(data_b["alreadyRunning"])
+                self.assertNotEqual(data_b["port"], busy_port)
+
+                with urllib.request.urlopen(f"http://127.0.0.1:{data_b['port']}/api/health") as r:
+                    health_b = json.loads(r.read().decode("utf-8"))
+                    self.assertEqual(Path(health_b["repoRoot"]).resolve(), repo_b.resolve())
+            finally:
+                run_cmd([sys.executable, str(server_script), "--target", str(repo_b), "--stop", "--json"], repo_b)
+                server_a.shutdown()
+                server_a.server_close()
+
+    def test_ensure_opens_browser_on_first_start_only(self) -> None:
+        from unittest import mock
+
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        import serve_dashboard  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root)], root)
+            try:
+                with mock.patch.object(serve_dashboard.webbrowser, "open", return_value=True) as open_mock:
+                    res1 = serve_dashboard.ensure_dashboard_server(root, host="127.0.0.1", port=0, open_browser=True)
+                    self.assertTrue(res1["ok"])
+                    self.assertFalse(res1["alreadyRunning"])
+                    self.assertTrue(res1["browserOpened"])
+                    open_mock.assert_called_once_with(res1["url"])
+
+                    res2 = serve_dashboard.ensure_dashboard_server(root, host="127.0.0.1", port=0, open_browser=True)
+                    self.assertTrue(res2["ok"])
+                    self.assertTrue(res2["alreadyRunning"])
+                    self.assertFalse(res2["browserOpened"])
+                    open_mock.assert_called_once()
+            finally:
+                serve_dashboard.stop_dashboard_server(root)
+
+    def test_dashboard_config_defaults_and_validation(self) -> None:
+        sys.path.insert(0, str(SCRIPTS_DIR))
+        from init_factory import load_factory_config  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            defaults = load_factory_config(root)["dashboard"]
+            self.assertEqual(defaults, {"autoOpen": True, "host": "127.0.0.1", "port": 8000})
+
+            (root / "factory").mkdir(parents=True)
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"dashboard": {"autoOpen": False, "host": "localhost", "port": 8123}}),
+                encoding="utf-8",
+            )
+            custom = load_factory_config(root)["dashboard"]
+            self.assertEqual(custom, {"autoOpen": False, "host": "localhost", "port": 8123})
+
+            # Non-localhost hosts and invalid ports fall back safely
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"dashboard": {"autoOpen": "yes", "host": "0.0.0.0", "port": -1}}),
+                encoding="utf-8",
+            )
+            sanitized = load_factory_config(root)["dashboard"]
+            self.assertEqual(sanitized, {"autoOpen": True, "host": "127.0.0.1", "port": 8000})
 
 
 if __name__ == "__main__":

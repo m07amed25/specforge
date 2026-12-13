@@ -5,7 +5,7 @@ Read [`AGENTS.md`](AGENTS.md) first for the full repository architecture, non-ne
 ## Claude Code–Specific Setup
 
 - **Skill entry point:** `.claude/skills/specforge/SKILL.md` is a thin wrapper delegating to the canonical `skills/specforge/SKILL.md`.
-- **Subagents:** `.claude/agents/` defines specialized Claude Code subagents (`spec-coordinator`, `builder`, `reviewer-*`, `approver`).
+- **Subagents:** `.claude/agents/` defines specialized Claude Code subagents (`prompt-refiner`, `spec-coordinator`, `builder`, `reviewer-*`, `approver`).
 - **Native Spec Kit skills:** `.claude/skills/speckit-*/SKILL.md` are installed via `specify init`.
 
 ## Quick Verification

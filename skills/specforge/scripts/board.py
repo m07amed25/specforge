@@ -36,9 +36,10 @@ from init_factory import (  # noqa: E402
     resolve_model_for_role,
     run_git,
 )
-from validate_round import inspect_decision, inspect_round  # noqa: E402
+from validate_round import inspect_decision, inspect_refined_request, inspect_round  # noqa: E402
 
 VALID_STAGES = {
+    "refining",
     "specifying",
     "clarifying",
     "planning",
@@ -56,6 +57,7 @@ VALID_STAGES = {
 }
 
 VALID_SDD_PHASES = {
+    "refine",
     "specify",
     "clarify",
     "plan",
@@ -74,6 +76,7 @@ VALID_DELIVERY_MODES = {"local", "pr"}
 VALID_PR_STATUSES = {"open", "ci-running", "ci-passed", "ci-failed", "merged", "closed"}
 
 ALLOWED_TRANSITIONS: dict[str, set[str]] = {
+    "refining": {"specifying", "needs-human", "cancelled"},
     "specifying": {"clarifying", "needs-human", "cancelled"},
     "clarifying": {"planning", "needs-human", "cancelled"},
     "planning": {"tasks", "needs-human", "cancelled"},
@@ -91,6 +94,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
         "merging",
         "pr-open",
         "rework",
+        "refining",
         "specifying",
         "clarifying",
         "planning",
@@ -104,6 +108,7 @@ ALLOWED_TRANSITIONS: dict[str, set[str]] = {
 
 # Lightweight tracks (bugfix, refactor, quick) may advance directly to planning or implementing
 LIGHTWEIGHT_EXTRA_TRANSITIONS: dict[str, set[str]] = {
+    "refining": {"planning", "implementing"},
     "specifying": {"planning", "implementing"},
     "planning": {"implementing"},
     "tasks": {"implementing"},
@@ -296,10 +301,15 @@ def cmd_create_job(args: argparse.Namespace) -> int:
     profile = resolve_job_profile(config, job_type)
     now = utc_now()
     pending_reviews = {role: "pending" for role in profile["roles"]}
-    initial_sdd_phase = "reproduce" if job_type == "bugfix" else ("characterize" if job_type == "refactor" else "specify")
+
+    pr_cfg = config.get("promptRefiner") if isinstance(config.get("promptRefiner"), dict) else {}
+    pr_tracks = [str(t).strip().lower() for t in (pr_cfg.get("tracks") or ["feature"]) if str(t).strip()]
+    skip_refine = bool(getattr(args, "skip_refine", False))
+    refine_enabled = (not skip_refine) and bool(pr_cfg.get("enabled", True)) and (job_type in pr_tracks)
 
     cfg_gates = config.get("gates") if isinstance(config.get("gates"), dict) else {}
     job_gates = {
+        "afterRefine": bool(refine_enabled and pr_cfg.get("requireUserConfirmation", True)),
         "afterPlan": bool(cfg_gates.get("afterPlan", False)),
         "afterTasks": bool(cfg_gates.get("afterTasks", False)),
         "beforeMerge": bool(cfg_gates.get("beforeMerge", False)),
@@ -307,12 +317,22 @@ def cmd_create_job(args: argparse.Namespace) -> int:
     for raw_g in getattr(args, "pause_after", None) or []:
         for tok in str(raw_g).split(","):
             g = tok.strip().lower()
-            if g == "plan":
+            if g == "refine":
+                refine_enabled = True
+                job_gates["afterRefine"] = True
+            elif g == "plan":
                 job_gates["afterPlan"] = True
             elif g == "tasks":
                 job_gates["afterTasks"] = True
             elif g == "merge":
                 job_gates["beforeMerge"] = True
+
+    initial_stage = "refining" if refine_enabled else "specifying"
+    initial_sdd_phase = (
+        "refine"
+        if refine_enabled
+        else ("reproduce" if job_type == "bugfix" else ("characterize" if job_type == "refactor" else "specify"))
+    )
 
     job = {
         "id": args.id,
@@ -328,7 +348,7 @@ def cmd_create_job(args: argparse.Namespace) -> int:
         "prUrl": None,
         "prStatus": None,
         "checksStatus": "pending",
-        "stage": "specifying",
+        "stage": initial_stage,
         "sddPhase": initial_sdd_phase,
         "round": 0,
         "maxRounds": profile["maxRounds"],
@@ -338,7 +358,7 @@ def cmd_create_job(args: argparse.Namespace) -> int:
         "escalationReason": None,
         "gates": job_gates,
         "approvedGates": [],
-        "stageHistory": [{"stage": "specifying", "enteredAt": now, "exitedAt": None}],
+        "stageHistory": [{"stage": initial_stage, "enteredAt": now, "exitedAt": None}],
         "metrics": {
             "reworkCount": 0,
             "commits": 0,
@@ -426,13 +446,50 @@ def cmd_transition(args: argparse.Namespace) -> int:
             )
             return 2
 
-        # Human checkpoint gates (config.gates / --pause-after)
+        # Human checkpoint gates (config.gates / config.promptRefiner / --pause-after)
         cfg_gates = config.get("gates") if isinstance(config.get("gates"), dict) else {}
         job_gates = job.get("gates") if isinstance(job.get("gates"), dict) else {}
         approved_gates = set(job.get("approvedGates") or [])
+        effective_after_refine = bool(job_gates.get("afterRefine"))
         effective_after_plan = bool(job_gates.get("afterPlan") or cfg_gates.get("afterPlan"))
         effective_after_tasks = bool(job_gates.get("afterTasks") or cfg_gates.get("afterTasks"))
         effective_before_merge = bool(job_gates.get("beforeMerge") or cfg_gates.get("beforeMerge"))
+
+        if current == "refining" and target_stage not in ("refining", "needs-human", "cancelled"):
+            refined = inspect_refined_request(
+                target,
+                args.job,
+                worktree_path=wt_path,
+                require_ready=True,
+            )
+            if not refined["valid"]:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": f"Prompt refinement gate failed: {refined['reason']}",
+                            "refinedRequestValidation": refined,
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
+            if effective_after_refine and "refine" not in approved_gates:
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "error": (
+                                f"Human confirmation gate 'refine' is enabled. Review "
+                                f"factory/jobs/{args.job}/refined-request.md with the user and run "
+                                f"'board.py approve-gate --job {args.job} --gate refine' before starting Spec Kit."
+                            ),
+                            "pendingGate": "refine",
+                        }
+                    ),
+                    file=sys.stderr,
+                )
+                return 2
 
         if target_stage == "implementing" and current != "implementing":
             if effective_after_plan and "plan" not in approved_gates:
@@ -1034,6 +1091,29 @@ def _detect_job_checkpoint(target: Path, job: dict, default_branch: str | None, 
                 return {"detectedCheckpoint": "specifying_complete", "recommendedNextStage": "clarifying"}
             return {"detectedCheckpoint": "clarifying_complete", "recommendedNextStage": "planning"}
 
+    refined_file = job_dir / "refined-request.md"
+    if refined_file.is_file():
+        refined_rep = inspect_refined_request(target, job_id, worktree_path=wt_path, require_ready=True)
+        if refined_rep["valid"]:
+            job_gates = job.get("gates") if isinstance(job.get("gates"), dict) else {}
+            approved = set(job.get("approvedGates") or [])
+            if job_gates.get("afterRefine") and "refine" not in approved:
+                return {
+                    "detectedCheckpoint": "refining_awaiting_confirmation",
+                    "recommendedNextStage": "refining",
+                    "pendingGate": "refine",
+                }
+            return {"detectedCheckpoint": "refining_complete", "recommendedNextStage": "specifying"}
+        if job.get("stage") == "refining":
+            return {
+                "detectedCheckpoint": "refining_in_progress",
+                "recommendedNextStage": "refining",
+                "refinedRequestValidation": refined_rep,
+            }
+
+    if job.get("stage") == "refining":
+        return {"detectedCheckpoint": "initialized", "recommendedNextStage": "refining"}
+
     return {"detectedCheckpoint": "initialized", "recommendedNextStage": "specifying"}
 
 
@@ -1067,14 +1147,34 @@ def cmd_generate_pr_body(args: argparse.Namespace) -> int:
     if job.get("issueRef"):
         lines.append(f"- **Issue**: Closes {job['issueRef']}")
 
-    # Include concise request / RCA context if available
-    req_file = job_root / "factory" / "jobs" / args.job / "request.md"
-    if not req_file.is_file() and job_root != target:
-        req_file = target / "factory" / "jobs" / args.job / "request.md"
-    if req_file.is_file():
-        req_lines = [ln.strip() for ln in req_file.read_text(encoding="utf-8-sig").splitlines() if ln.strip() and not ln.startswith("#")]
-        if req_lines:
-            lines.extend(["", "## Summary", "", req_lines[0][:300]])
+    # Include concise refined-request / request context if available
+    summary_line: str | None = None
+    ref_file = job_root / "factory" / "jobs" / args.job / "refined-request.md"
+    if not ref_file.is_file() and job_root != target:
+        ref_file = target / "factory" / "jobs" / args.job / "refined-request.md"
+    if ref_file.is_file():
+        in_prompt = False
+        for ln in ref_file.read_text(encoding="utf-8-sig").splitlines():
+            st = ln.strip()
+            if st.lower().startswith("## enhanced feature prompt"):
+                in_prompt = True
+                continue
+            if in_prompt:
+                if st.startswith("## "):
+                    break
+                if st:
+                    summary_line = st[:300]
+                    break
+    if not summary_line:
+        req_file = job_root / "factory" / "jobs" / args.job / "request.md"
+        if not req_file.is_file() and job_root != target:
+            req_file = target / "factory" / "jobs" / args.job / "request.md"
+        if req_file.is_file():
+            req_lines = [ln.strip() for ln in req_file.read_text(encoding="utf-8-sig").splitlines() if ln.strip() and not ln.startswith("#")]
+            if req_lines:
+                summary_line = req_lines[0][:300]
+    if summary_line:
+        lines.extend(["", "## Summary", "", summary_line])
 
     # Blast-Radius Impact & Auto-Role Routing
     lines.extend(render_blast_radius_markdown(blast))
@@ -1145,8 +1245,8 @@ def cmd_approve_gate(args: argparse.Namespace) -> int:
     board_path, board = load_board(target)
     job = find_job(board, args.job)
     gate = args.gate.strip().lower()
-    if gate not in ("plan", "tasks", "merge"):
-        print(json.dumps({"ok": False, "error": f"Invalid gate '{gate}'; expected plan|tasks|merge"}), file=sys.stderr)
+    if gate not in ("refine", "plan", "tasks", "merge"):
+        print(json.dumps({"ok": False, "error": f"Invalid gate '{gate}'; expected refine|plan|tasks|merge"}), file=sys.stderr)
         return 1
 
     now = utc_now()
@@ -1288,7 +1388,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--pause-after",
         action="append",
         default=[],
-        help="Enable human checkpoint gate(s): plan, tasks, merge (repeatable or comma-separated).",
+        help="Enable human checkpoint gate(s): refine, plan, tasks, merge (repeatable or comma-separated).",
+    )
+    p_create.add_argument(
+        "--skip-refine",
+        action="store_true",
+        help="Bypass the pre-Spec-Kit prompt-refiner stage and start directly in specifying.",
     )
     p_create.set_defaults(func=cmd_create_job)
 
@@ -1355,10 +1460,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr_body.add_argument("--output", help="Optional custom output path (default: factory/jobs/<job-id>/pr-body.md).")
     p_pr_body.set_defaults(func=cmd_generate_pr_body)
 
-    p_gate = sub.add_parser("approve-gate", help="Approve a configured human checkpoint gate (plan|tasks|merge).")
+    p_gate = sub.add_parser("approve-gate", help="Approve a configured human checkpoint gate (refine|plan|tasks|merge).")
     p_gate.add_argument("--target", default=".")
     p_gate.add_argument("--job", required=True)
-    p_gate.add_argument("--gate", required=True, choices=["plan", "tasks", "merge"])
+    p_gate.add_argument("--gate", required=True, choices=["refine", "plan", "tasks", "merge"])
     p_gate.add_argument("--note", help="Optional human approval note.")
     p_gate.set_defaults(func=cmd_approve_gate)
 

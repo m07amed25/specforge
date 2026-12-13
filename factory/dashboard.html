@@ -669,7 +669,7 @@
     /* Pipeline Stepper */
     .pipeline {
       display: grid;
-      grid-template-columns: repeat(9, minmax(72px, 1fr));
+      grid-template-columns: repeat(10, minmax(64px, 1fr));
       gap: 4px;
       padding: 12px 10px;
       border-radius: var(--radius-md);
@@ -1290,6 +1290,7 @@
       ];
 
       const PIPELINE_STEPS = [
+        { key: 'refine', label: 'Refine' },
         { key: 'specify', label: 'Specify' },
         { key: 'clarify', label: 'Clarify' },
         { key: 'plan', label: 'Plan' },
@@ -1302,32 +1303,34 @@
       ];
 
       const STAGE_TO_PIPELINE_INDEX = {
-        specifying: 0,
-        clarifying: 1,
-        planning: 2,
-        tasks: 3,
-        analyzing: 4,
-        implementing: 5,
-        review: 6,
-        rework: 6,
-        approving: 7,
-        'pr-open': 8,
-        merging: 8,
-        merged: 9,
+        refining: 0,
+        specifying: 1,
+        clarifying: 2,
+        planning: 3,
+        tasks: 4,
+        analyzing: 5,
+        implementing: 6,
+        review: 7,
+        rework: 7,
+        approving: 8,
+        'pr-open': 9,
+        merging: 9,
+        merged: 10,
         cancelled: 0
       };
 
       const SDD_PHASE_TO_INDEX = {
-        specify: 0,
-        reproduce: 0,
-        rca: 1,
-        characterize: 2,
-        clarify: 1,
-        plan: 2,
-        checklist: 2,
-        tasks: 3,
-        analyze: 4,
-        implement: 5
+        refine: 0,
+        specify: 1,
+        reproduce: 1,
+        rca: 2,
+        characterize: 3,
+        clarify: 2,
+        plan: 3,
+        checklist: 3,
+        tasks: 4,
+        analyze: 5,
+        implement: 6
       };
 
       const state = {
@@ -1654,13 +1657,13 @@
       }
 
       function getBlockedPipelineIndex(job) {
-        if (job.decision === 'ESCALATE') return 7;
-        if (job.escalationReason && /merge|conflict/i.test(job.escalationReason)) return 8;
-        if ((job.round || 0) >= 1) return 6;
+        if (job.decision === 'ESCALATE') return 8;
+        if (job.escalationReason && /merge|conflict/i.test(job.escalationReason)) return 9;
+        if ((job.round || 0) >= 1) return 7;
         if (job.sddPhase && Object.prototype.hasOwnProperty.call(SDD_PHASE_TO_INDEX, job.sddPhase)) {
           return SDD_PHASE_TO_INDEX[job.sddPhase];
         }
-        return 6;
+        return 7;
       }
 
       function renderPipeline(job) {
@@ -1835,6 +1838,7 @@
         if (!gates || typeof gates !== 'object') return '';
         const approved = Array.isArray(job.approvedGates) ? job.approvedGates : [];
         const pending = [];
+        if (gates.afterRefine && approved.indexOf('refine') === -1) pending.push('refine');
         if (gates.afterPlan && approved.indexOf('plan') === -1) pending.push('plan');
         if (gates.afterTasks && approved.indexOf('tasks') === -1) pending.push('tasks');
         if (gates.beforeMerge && approved.indexOf('merge') === -1) pending.push('merge');
@@ -2203,6 +2207,7 @@
             label: 'Factory Job Reports',
             items: [
               { key: 'request', label: 'Request Brief', path: jobBase + '/request.md', repoPath: 'factory/jobs/' + job.id + '/request.md' },
+              { key: 'refined-request', label: 'Refined Prompt', path: jobBase + '/refined-request.md', repoPath: 'factory/jobs/' + job.id + '/refined-request.md' },
               { key: 'rca', label: 'Root Cause (RCA)', path: jobBase + '/rca.md', repoPath: 'factory/jobs/' + job.id + '/rca.md' },
               { key: 'build', label: 'Build Report', path: jobBase + '/build.md', repoPath: 'factory/jobs/' + job.id + '/build.md' },
               {

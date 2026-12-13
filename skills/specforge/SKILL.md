@@ -34,7 +34,7 @@ This skill is agent-agnostic. Use whichever delegation and command primitives yo
 
 ### Portable Role Playbooks (`references/roles/`)
 
-- **Core delivery**: `spec-coordinator.md`, `bug-investigator.md`, `builder.md`, `approver.md`
+- **Core delivery**: `prompt-refiner.md`, `spec-coordinator.md`, `bug-investigator.md`, `builder.md`, `approver.md`
 - **Default reviewers**: `reviewer-security.md`, `reviewer-ux.md`, `reviewer-ui.md`, `reviewer-code.md`
 - **Plug-in specialist reviewers** *(enable via `factory/config.json` `roles` or `profiles`)*: `reviewer-qa.md`, `reviewer-perf.md`, `reviewer-data.md`, `reviewer-devops.md`
 
@@ -57,14 +57,14 @@ Apply these practices across every track, scaled to the risk and scope of the ch
 ## Non-Negotiable Invariants
 
 1. **Sole Board Writer (Programmatic)**: ONLY the orchestrator may mutate `factory/board.json`, and it MUST do so via `scripts/board.py` (atomic UTF-8 no-BOM writes, state-machine transition guards, worktree resolution, and stage history timestamps).
-2. **Native Spec Kit Only (Feature Track)**: Full feature jobs MUST execute the target repository's installed GitHub Spec Kit workflow (`Specify -> Clarify -> Plan -> Checklist (optional) -> Tasks -> Analyze -> Implement`). Never duplicate `specs/<job-id>/` artifacts into `factory/jobs/<job-id>/`.
+2. **Pre-Spec-Kit Prompt Refinement & Native Spec Kit Only (Feature Track)**: Before Spec Kit starts on a feature job (unless explicitly skipped via `--skip-refine` or disabled in `config.promptRefiner`), run **Prompt Refiner** (`references/roles/prompt-refiner.md`) to review the feature against the codebase, cover all edge/error/security/compatibility cases in `factory/jobs/<job-id>/refined-request.md`, and **confirm alignment with the user** (`board.py approve-gate --gate refine`). `board.py transition` programmatically blocks entering `specifying` until `refined-request.md` validates as `STATUS: READY` and the `refine` confirmation gate is approved. Full feature jobs then MUST execute the target repository's installed GitHub Spec Kit workflow (`Specify -> Clarify -> Plan -> Checklist (optional) -> Tasks -> Analyze -> Implement`). Never duplicate `specs/<job-id>/` artifacts into `factory/jobs/<job-id>/`.
 3. **File-Backed Context & Compounding Memory**: Persist every request to `factory/jobs/<job-id>/request.md` BEFORE spawning any role, and pass `factory/lessons.md` (when present) to Spec Coordinator, Bug Investigator, and Builder so prior rework lessons compound across jobs.
 4. **Programmatic WAIT FOR ALL & Anti-Rubber-Stamp Barrier**: After reviews complete, run `scripts/board.py record-round --job <job-id> --round <N> --check-freshness --target .` (which invokes `validate_round.py` with worktree/branch-aware freshness). When `context.enabled` is true, generate role-scoped context packs with `scripts/context_pack.py` before launching reviewers. Every configured role for the job's profile must produce a fresh file with a valid line-1 verdict (`VERDICT: PASS`, `VERDICT: PASS (N/A)`, or `VERDICT: CHANGES`), non-empty evidence sections, and an explicit matching `## Final Verdict`. Missing, stale, or malformed files are NEVER `PASS`.
 5. **Programmatic Verification, Blast-Radius Risk Scoring & Auto-Role Routing**: Run `scripts/run_checks.py --target . --job <job-id> [--auto]` before review/approval to execute configured repository checks, scan diffs for hardcoded secrets / `.env` leaks, detect protected-path modifications (`config.protectedPaths`), enforce optional **diff-aware coverage** (`config.verification`), **bugfix Red-to-Green TDD evidence**, **architectural/dependency rules** (`config.architectureRules`), **live UI/runtime smoke checks** (`config.runtimeChecks` + `evidence/`), **supply-chain lockfile & vulnerability audits** (`config.supplyChain`), **database migration DDL safety** (`config.migrations`), and **API/schema contract breaking-change checks** (`config.contracts`), run a non-destructive `git merge-tree` conflict dry-run, and compute a **Blast-Radius Risk Score** (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`, reverse-import fan-in, public signature changes, test-gap signal, traceability matrix, and auto-routed specialist roles). After this blast-radius analysis, run diff-scoped mutation testing with `scripts/mutate.py` to assess whether tests detect representative operator faults. `board.py start-round` automatically merges `blastRadius.autoRoutedRoles` into the job's `WAIT FOR ALL` barrier (unless disabled in `config.blastRadius`), and `board.py transition` programmatically blocks `approving -> merging|pr-open` if `checks.json` fails OR if `blastRadius.requiresHumanApproval` is `true` (`CRITICAL` risk, unless `--override` after explicit human confirmation).
 6. **Bounded Rework**: Respect profile/config `maxRounds` (default **2**, quick **1**). If the final round still has `CHANGES`, immediately transition to `needs-human`.
 7. **Git Safety & Clean Commit Policy**:
    - Never discard uncommitted user changes (`git.dirtyUserFiles`), never force-push, never hard-reset, and never assume `main` is the default branch.
-   - Commit job reports (`request.md`, `rca.md`, `build.md`, `checks.json`, `checks.md`, `round-*/review-*.md`, `rework-note.md`, `decision.md`, `pr-body.md`) on `factory/<job-id>` before merging or pushing a PR.
+   - Commit job reports (`request.md`, `refined-request.md`, `rca.md`, `build.md`, `checks.json`, `checks.md`, `round-*/review-*.md`, `rework-note.md`, `decision.md`, `pr-body.md`) on `factory/<job-id>` before merging or pushing a PR.
    - Commit updated `factory/board.json`, `factory/backlog.md`, and `factory/lessons.md` on `<DEFAULT_BRANCH>` after merging so subsequent jobs start cleanly.
 8. **Independent Approval Verification**: Before issuing `APPROVE`, the approver independently verifies checks/guardrails on `factory/<job-id>`, and `validate_round.py --validate-decision --check-freshness` validates `decision.md` before `merging` or `pr-open`.
 
@@ -79,7 +79,7 @@ Apply these practices across every track, scaled to the risk and scope of the ch
    Use the returned `python` path (`<PY>`) for all subsequent script calls.
    - Non-destructively creates `factory/board.json`, `factory/dashboard.html`, `factory/backlog.md`, `factory/lessons.md`, `factory/README.md`, and `.impeccable.md` (when `impeccable.applicable` and `config.impeccable.autoScaffold` are true — i.e., frontend/UI repos or when `onlyForFrontend` is `false`) if missing.
    - Surfaces any `config.warning` if `factory/config.json` is malformed — STOP and report to the user if `config.warning` is set.
-   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`, `impeccable`), `git`, `speckit`, `frontend` (`detected`, `kinds`, `signals`), `impeccable` (`enabled`, `onlyForFrontend`, `frontendDetected`, `applicable`, `installed`, `skillLocations`, `contextFile`, `contextExists`, `installCommand`, `initCommand`), `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
+   - Returns `config` (`roles`, `maxRounds`, `worktreeMode`, `deliveryMode`, `conflictPrecedence`, `checks`, `protectedPaths`, `profiles`, `impeccable`, `dashboard`), `git`, `speckit`, `frontend` (`detected`, `kinds`, `signals`), `impeccable` (`enabled`, `onlyForFrontend`, `frontendDetected`, `applicable`, `installed`, `skillLocations`, `contextFile`, `contextExists`, `installCommand`, `initCommand`), `board`, and `prerequisites` (`ok`, `featureReady`, `missingRequired`, `warnings`, `checks[]` with `status`, `detail`, and copy-pasteable `fix` commands).
 2. **Verify Prerequisites (Automatic on Every & First Run)**:
    - Inspect `prerequisites`:
      - If `prerequisites.ok` is `false` (missing required `python`, `git`, `gitRepo`, or `prCli` when `deliveryMode == "pr"`): **except for the `init` command** (which proceeds directly to Workflow K to resolve missing `gitRepo`/`speckit`/`impeccable`), **STOP immediately**, print each failing check's `label`, `detail`, and `fix` command from `prerequisites.checks`, and tell the user they can re-verify anytime with `python3 "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs`.
@@ -88,6 +88,13 @@ Apply these practices across every track, scaled to the risk and scope of the ch
    - If `board.valid` is `false`: STOP and report the JSON error in `factory/board.json` without overwriting it.
 3. **Read Repository Context**:
    - Read `.specify/memory/constitution.md`, `factory/lessons.md`, `AGENTS.md` / `CLAUDE.md` / `README.md`, and project manifests (`package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, etc.).
+4. **Auto-Launch Live Dashboard & Share Link**:
+   - Applies on `init`, `<feature>`, `fix`, `refactor`, `quick`, `next`, `resume`, `rework`, `approve`, `pr-sync`, and `status` (skip for quick metadata-only commands `add`, `doctor`, `onboard`, `release`, `cancel`, whenever `--no-dashboard` is passed, or when `config.dashboard.autoOpen` is `false`).
+   - Run the non-blocking idempotent launcher (starts an ephemeral localhost-only server if not already running for this repo, automatically opens the browser once on first start, reuses the existing server on subsequent runs without duplicating tabs, and exits immediately; in sandboxed agent terminals where localhost is isolated from the user's browser, launch it outside the sandbox so the link is reachable):
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target . --ensure --host "<config.dashboard.host>" --port <config.dashboard.port> --json
+     ```
+   - **Always tell the user to open the dashboard link** in your very first status message using the exact clickable `url` returned by the script (e.g., *"Live dashboard is running — open it here: http://127.0.0.1:8000/factory/dashboard.html"*), even when `browserOpened` is `true`, so users on headless, remote, or restricted environments always have the direct link. (If starting the server fails, report the error and give the manual command without blocking the workflow.) The user can stop the background server anytime with `serve_dashboard.py --stop --target .`.
 
 ---
 
@@ -136,24 +143,49 @@ Parse the user's arguments after invoking `/specforge`:
    ```
 3. Create branch `factory/<JOB_ID>` from `<DEFAULT_BRANCH>` (or `git worktree add ../wt-<JOB_ID> -b factory/<JOB_ID> <DEFAULT_BRANCH>`).
 4. Write `factory/jobs/<JOB_ID>/request.md` (verbatim request, job type, issue ref if any, branch, timestamp, backlog source).
-5. Create the Spec Kit feature directory using the repository's native Spec Kit script (`ps`/`sh`/`py` from `speckit.scriptType`):
+5. Register atomically (starts in stage `refining` with `gates.afterRefine: true` by default when `config.promptRefiner.enabled` is true for `feature`, or `specifying` if `--skip-refine` / `promptRefiner.enabled == false`):
+   ```bash
+   "<PY>" "<SKILL_DIR>/scripts/board.py" create-job --target . --id "<JOB_ID>" --title "<title>" --type feature [--backlog-item "<item>"] [--issue "<ref>"] [--worktree-path "<path>"] [--delivery-mode local|pr] [--skip-refine]
+   ```
+
+### Step 1.5: Pre-Spec-Kit Feature Review, User Confirmation & Prompt Enhancement (`prompt-refiner`)
+*(Runs automatically whenever the created job starts in stage `refining` — default for all `/specforge "<feature>"` runs.)*
+1. Spawn/run **Prompt Refiner** (`references/roles/prompt-refiner.md`), providing `factory/jobs/<JOB_ID>/request.md`, `.specify/memory/constitution.md`, `factory/lessons.md`, `.impeccable.md` (if present), and repository context.
+   - Prompt Refiner inspects relevant code/docs, identifies all missing happy paths, edge/boundary cases, error/empty/loading states, security/auth/privacy boundaries, data/compatibility impacts, non-goals, and testable acceptance criteria, and drafts `factory/jobs/<JOB_ID>/refined-request.md` with `STATUS: NEEDS_CONFIRMATION`.
+2. **Confirm with the User ("Make Insurance with the User") — MANDATORY BEFORE SPEC KIT**:
+   - Present a clear, concise summary of `factory/jobs/<JOB_ID>/refined-request.md` to the user:
+     - The enhanced feature prompt and key added cases / edge cases.
+     - Explicit non-goals and codebase constraints.
+     - Any open questions (with concrete recommended defaults).
+   - **STOP and wait for the user's explicit confirmation or answers.** NEVER start `spec-coordinator` or Spec Kit scripts while the user has not confirmed.
+   - If the user answers questions or requests changes, re-run **Prompt Refiner** (or update `refined-request.md` strictly per the user's answers), update `## User Confirmation` with the user's sign-off and decisions, and set Line 1 to `STATUS: READY`.
+3. **Validate & Advance into Spec Kit**:
+   - Validate `refined-request.md`:
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/validate_round.py" --target . --job "<JOB_ID>" --validate-refined-request
+     ```
+   - Record the user's explicit confirmation on the `refine` gate:
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/board.py" approve-gate --target . --job "<JOB_ID>" --gate refine --note "<concise confirmation summary>"
+     ```
+   - Transition atomically to `specifying` (programmatically blocked unless `refined-request.md` is `STATUS: READY` with all required sections AND the `refine` gate is approved):
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/board.py" transition --target . --job "<JOB_ID>" --stage specifying --sdd-phase specify
+     ```
+
+### Step 2: Spec Kit SDD Lifecycle (`spec-coordinator`)
+1. Create the Spec Kit feature directory using the repository's native Spec Kit script (`ps`/`sh`/`py` from `speckit.scriptType`) if not already created:
    - PowerShell: `.specify/scripts/powershell/create-new-feature.ps1 -Json -Number <NNN> -ShortName "<slug>" "<title>"`
    - Bash: `.specify/scripts/bash/create-new-feature.sh --json --number <NNN> --short-name "<slug>" "<title>"`
    - Python: `"<PY>" .specify/scripts/python/create-new-feature.py --json --number <NNN> --short-name "<slug>" "<title>"`
-6. Register atomically:
-   ```bash
-   "<PY>" "<SKILL_DIR>/scripts/board.py" create-job --target . --id "<JOB_ID>" --title "<title>" --type feature [--backlog-item "<item>"] [--issue "<ref>"] [--worktree-path "<path>"] [--delivery-mode local|pr]
-   ```
-
-### Step 2: Spec Kit SDD Lifecycle (`spec-coordinator`)
-Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), providing `request.md`, `specs/<JOB_ID>/`, `.specify/memory/constitution.md`, `factory/lessons.md`, and `speckit.commands`, transitioning `board.json` via `board.py transition` after verifying each artifact on disk:
-1. **Specify** (`specifying` / `specify`) -> `spec.md` + `checklists/requirements.md`
-2. **Clarify** (`clarifying` / `clarify`) -> zero `[NEEDS CLARIFICATION]` markers remain
-3. **Plan** (`planning` / `plan`) -> `plan.md` (+ conditional `research.md`, `data-model.md`, `contracts/`, `quickstart.md`)
-4. **Checklist** *(optional)* (`planning` / `checklist`) -> targeted checklists when warranted
-5. **Tasks** (`tasks` / `tasks`) -> dependency-ordered `- [ ] T001 ...` items in `tasks.md`
-6. **Analyze** (`analyzing` / `analyze`) -> zero CRITICAL findings; commit `specs/<JOB_ID>/` and `factory/jobs/<JOB_ID>/request.md` on `factory/<JOB_ID>`.
-7. **Interactive Plan / Tasks Checkpoint Gate (if enabled)**: If `config.gates.afterPlan` / `config.gates.afterTasks` (or `--pause-after plan|tasks`) is active and not yet approved, transition to `needs-human` with `--escalation-reason "Paused at 'plan' human checkpoint gate. Review specs/<JOB_ID>/plan.md and run /specforge approve <JOB_ID> to proceed."` and STOP. (`board.py transition` programmatically blocks entering `implementing` until `board.py approve-gate --target . --job "<JOB_ID>" --gate plan` is recorded.)
+2. Delegate to **Spec Coordinator** (`references/roles/spec-coordinator.md`), providing `factory/jobs/<JOB_ID>/refined-request.md` (primary user-confirmed enhanced feature prompt when present), `factory/jobs/<JOB_ID>/request.md` (original verbatim request), `specs/<JOB_ID>/`, `.specify/memory/constitution.md`, `factory/lessons.md`, and `speckit.commands`, transitioning `board.json` via `board.py transition` after verifying each artifact on disk:
+   1. **Specify** (`specifying` / `specify`) -> `spec.md` + `checklists/requirements.md`
+   2. **Clarify** (`clarifying` / `clarify`) -> zero `[NEEDS CLARIFICATION]` markers remain
+   3. **Plan** (`planning` / `plan`) -> `plan.md` (+ conditional `research.md`, `data-model.md`, `contracts/`, `quickstart.md`)
+   4. **Checklist** *(optional)* (`planning` / `checklist`) -> targeted checklists when warranted
+   5. **Tasks** (`tasks` / `tasks`) -> dependency-ordered `- [ ] T001 ...` items in `tasks.md`
+   6. **Analyze** (`analyzing` / `analyze`) -> zero CRITICAL findings; commit `specs/<JOB_ID>/`, `factory/jobs/<JOB_ID>/request.md`, and `factory/jobs/<JOB_ID>/refined-request.md` (if present) on `factory/<JOB_ID>`.
+   7. **Interactive Plan / Tasks Checkpoint Gate (if enabled)**: If `config.gates.afterPlan` / `config.gates.afterTasks` (or `--pause-after plan|tasks`) is active and not yet approved, transition to `needs-human` with `--escalation-reason "Paused at 'plan' human checkpoint gate. Review specs/<JOB_ID>/plan.md and run /specforge approve <JOB_ID> to proceed."` and STOP. (`board.py transition` programmatically blocks entering `implementing` until `board.py approve-gate --target . --job "<JOB_ID>" --gate plan` is recorded.)
 
 ### Step 3: Implementation (`builder-<JOB_ID>`) & Programmatic Checks
 1. Transition board: `board.py transition --target . --job "<JOB_ID>" --stage implementing --sdd-phase implement`
@@ -343,10 +375,14 @@ Use `/specforge init` as the single starting command in any repository to detect
        - Skip installing `pbakaus/impeccable`, skip `.impeccable.md`, and skip `/impeccable init`.
        - Persist `"impeccable": { "enabled": false, "onlyForFrontend": true }` in `factory/config.json` (and omit `ui`/`ux` from default `roles` if appropriate for a pure backend/CLI repo).
    - **Factory Config (`factory/config.json`)**: If `factory/config.json` does not exist, generate it with the auto-discovered `doctor.detectedChecks` (`lint`, `typecheck`, `test`, `build`), the `impeccable` block from above, and stack-appropriate specialist roles.
-4. **Final Verification & Handoff**:
+4. **Final Verification, Auto-Open Dashboard & Handoff**:
    - Re-run:
      ```bash
      "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --prereqs
      "<PY>" "<SKILL_DIR>/scripts/init_factory.py" --target . --check-only --doctor
      ```
-   - Report the final prerequisites checklist, confirmed project type & Impeccable status, Agent Readiness Score (`doctor.score / 100`), any remaining manual action items, and how to open the live dashboard (`"<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target .`).
+   - Unless `--no-dashboard` was passed or `config.dashboard.autoOpen` is `false`, ensure the live dashboard is running and auto-opened:
+     ```bash
+     "<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target . --ensure --json
+     ```
+   - Report the final prerequisites checklist, confirmed project type & Impeccable status, Agent Readiness Score (`doctor.score / 100`), any remaining manual action items, and **explicitly tell the user to open the live dashboard link** using the clickable `url` returned by `serve_dashboard.py --ensure --json`.

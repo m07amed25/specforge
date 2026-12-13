@@ -93,6 +93,12 @@ DEFAULT_GATES: dict = {
     "beforeMerge": False,
 }
 
+DEFAULT_PROMPT_REFINER: dict = {
+    "enabled": True,
+    "tracks": ["feature"],
+    "requireUserConfirmation": True,
+}
+
 DEFAULT_BUDGETS: dict = {
     "maxTokensPerJob": None,
     "maxCostUsdPerJob": None,
@@ -142,6 +148,14 @@ DEFAULT_CONTRACTS: dict = {
     "command": None,
     "timeout": 120,
 }
+
+DEFAULT_DASHBOARD: dict = {
+    "autoOpen": True,
+    "host": "127.0.0.1",
+    "port": 8000,
+}
+
+ALLOWED_DASHBOARD_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 IMPECCABLE_INSTALL_CMD = "npx skills add pbakaus/impeccable"
 IMPECCABLE_INIT_CMD = "/impeccable init"
@@ -279,6 +293,11 @@ def load_factory_config(target: Path) -> dict:
     }
     runtime_checks: dict = {}
     gates: dict = dict(DEFAULT_GATES)
+    prompt_refiner: dict = {
+        "enabled": DEFAULT_PROMPT_REFINER["enabled"],
+        "tracks": list(DEFAULT_PROMPT_REFINER["tracks"]),
+        "requireUserConfirmation": DEFAULT_PROMPT_REFINER["requireUserConfirmation"],
+    }
     budgets: dict = dict(DEFAULT_BUDGETS)
     impeccable: dict = dict(DEFAULT_IMPECCABLE)
     holdouts: dict = dict(DEFAULT_HOLDOUTS)
@@ -290,6 +309,7 @@ def load_factory_config(target: Path) -> dict:
     supply_chain: dict = dict(DEFAULT_SUPPLY_CHAIN)
     migrations: dict = {**DEFAULT_MIGRATIONS, "paths": []}
     contracts: dict = {**DEFAULT_CONTRACTS, "paths": []}
+    dashboard: dict = dict(DEFAULT_DASHBOARD)
     source = "defaults"
     warning: str | None = None
 
@@ -415,6 +435,21 @@ def load_factory_config(target: Path) -> dict:
                     for gkey in ("afterPlan", "afterTasks", "beforeMerge"):
                         if isinstance(raw_gates.get(gkey), bool):
                             gates[gkey] = raw_gates[gkey]
+                raw_pref = raw.get("promptRefiner")
+                if isinstance(raw_pref, dict):
+                    for bkey in ("enabled", "requireUserConfirmation"):
+                        if isinstance(raw_pref.get(bkey), bool):
+                            prompt_refiner[bkey] = raw_pref[bkey]
+                    raw_tracks = raw_pref.get("tracks")
+                    if isinstance(raw_tracks, list):
+                        valid_tracks = {"feature", "bugfix", "refactor", "quick"}
+                        clean_tracks = [
+                            t.strip().lower()
+                            for t in raw_tracks
+                            if isinstance(t, str) and t.strip().lower() in valid_tracks
+                        ]
+                        if clean_tracks:
+                            prompt_refiner["tracks"] = list(dict.fromkeys(clean_tracks))
                 raw_budgets = raw.get("budgets")
                 if isinstance(raw_budgets, dict):
                     mt = raw_budgets.get("maxTokensPerJob")
@@ -558,6 +593,16 @@ def load_factory_config(target: Path) -> dict:
                     ct = raw_con.get("timeout")
                     if isinstance(ct, int) and not isinstance(ct, bool) and ct >= 1:
                         contracts["timeout"] = ct
+                raw_dash = raw.get("dashboard")
+                if isinstance(raw_dash, dict):
+                    if isinstance(raw_dash.get("autoOpen"), bool):
+                        dashboard["autoOpen"] = raw_dash["autoOpen"]
+                    dh = raw_dash.get("host")
+                    if isinstance(dh, str) and dh.strip() in ALLOWED_DASHBOARD_HOSTS:
+                        dashboard["host"] = dh.strip()
+                    dp = raw_dash.get("port")
+                    if isinstance(dp, int) and not isinstance(dp, bool) and (dp == 0 or 1024 <= dp <= 65535):
+                        dashboard["port"] = dp
         except json.JSONDecodeError as exc:
             warning = f"Invalid JSON in {config_path}: {exc}; falling back to defaults."
         except OSError as exc:
@@ -579,6 +624,7 @@ def load_factory_config(target: Path) -> dict:
         "architectureRules": architecture_rules,
         "runtimeChecks": runtime_checks,
         "gates": gates,
+        "promptRefiner": prompt_refiner,
         "budgets": budgets,
         "impeccable": impeccable,
         "holdouts": holdouts,
@@ -590,6 +636,7 @@ def load_factory_config(target: Path) -> dict:
         "supplyChain": supply_chain,
         "migrations": migrations,
         "contracts": contracts,
+        "dashboard": dashboard,
     }
 
 

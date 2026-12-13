@@ -32,4 +32,8 @@ $ARGUMENTS
      - Immediately run `/impeccable init` so `.impeccable.md` is tailored to the repository's users, brand personality, and design system.
      - If the user confirmed a **non-frontend** project, skip installing Impeccable, skip `.impeccable.md`, and skip `/impeccable init`.
    - **Factory Config (`factory/config.json`)**: If missing, generate `factory/config.json` with auto-discovered `doctor.detectedChecks`, `impeccable` configured for the confirmed project type (`enabled: true, onlyForFrontend: false` for frontend/UI; `enabled: false, onlyForFrontend: true` for non-frontend), and stack-appropriate specialist roles.
-5. Re-run `--prereqs` and `--check-only --doctor`, then report concisely: confirmed project type, final prerequisites checklist, Impeccable status, created/skipped files, detected default Git branch, detected Spec Kit commands, loaded config, Agent Readiness doctor score & recommendations, and how to launch the dashboard (`python3 "<SKILL_DIR>/scripts/serve_dashboard.py" --target .`).
+5. Re-run `--prereqs` and `--check-only --doctor`, then launch the live dashboard automatically (unless `--no-dashboard` was passed or `config.dashboard.autoOpen` is `false`):
+   ```bash
+   "<PY>" "<SKILL_DIR>/scripts/serve_dashboard.py" --target . --ensure --json
+   ```
+   Report concisely: confirmed project type, final prerequisites checklist, Impeccable status, created/skipped files, detected default Git branch, detected Spec Kit commands, loaded config, Agent Readiness doctor score & recommendations, and **explicitly tell the user to open the live dashboard link** using the clickable `url` returned by `serve_dashboard.py --ensure --json`.

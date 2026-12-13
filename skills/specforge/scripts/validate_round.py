@@ -36,6 +36,7 @@ from init_factory import load_factory_config  # noqa: E402
 
 VERDICT_RE = re.compile(r"^VERDICT:\s*(PASS|CHANGES)(\s*\(N/A\))?\s*$")
 DECISION_RE = re.compile(r"^(APPROVE|ESCALATE)\s*$")
+REFINED_STATUS_RE = re.compile(r"^STATUS:\s*(READY|NEEDS_CONFIRMATION)\s*$")
 FINAL_VERDICT_RE = re.compile(r"VERDICT:\s*(PASS|CHANGES)")
 
 FALSIFICATION_PLACEHOLDER_PREFIX_RE = re.compile(
@@ -93,6 +94,16 @@ REQUIRED_DECISION_SECTIONS = (
     "verification evidence",
     "recommended next action",
 )
+
+REQUIRED_REFINED_REQUEST_SECTIONS = (
+    "enhanced feature prompt",
+    "cases & edge-case coverage",
+    "acceptance criteria",
+    "non-goals & constraints",
+    "user confirmation",
+)
+
+REFINED_PLACEHOLDER_RE = re.compile(r"^(?:tbd|todo|n/?a|none|pending|\.\.\.|-)\s*$", re.IGNORECASE)
 
 
 def _extract_sections(lines: list[str]) -> dict[str, str]:
@@ -536,6 +547,101 @@ def inspect_decision(
     }
 
 
+def inspect_refined_request(
+    target: Path,
+    job_id: str,
+    worktree_path: str | None = None,
+    require_ready: bool = True,
+) -> dict:
+    """Validate factory/jobs/<job-id>/refined-request.md produced by prompt-refiner."""
+    artifact_root = _resolve_artifact_root(target, worktree_path)
+    refined_file = artifact_root / "factory" / "jobs" / job_id / "refined-request.md"
+    if not refined_file.is_file() and artifact_root != target:
+        fallback = target / "factory" / "jobs" / job_id / "refined-request.md"
+        if fallback.is_file():
+            refined_file = fallback
+
+    if not refined_file.is_file():
+        return {
+            "jobId": job_id,
+            "file": str(refined_file),
+            "valid": False,
+            "status": None,
+            "missingSections": list(REQUIRED_REFINED_REQUEST_SECTIONS),
+            "reason": (
+                "Missing factory/jobs/<job-id>/refined-request.md; run prompt-refiner to review "
+                "the feature, cover edge cases, and confirm with the user before starting Spec Kit."
+            ),
+        }
+
+    text = refined_file.read_text(encoding="utf-8-sig")
+    if not text.strip():
+        return {
+            "jobId": job_id,
+            "file": str(refined_file),
+            "valid": False,
+            "status": None,
+            "missingSections": list(REQUIRED_REFINED_REQUEST_SECTIONS),
+            "reason": "refined-request.md is empty",
+        }
+
+    lines = text.splitlines()
+    first_line = _first_non_blank_line(lines)
+    m = REFINED_STATUS_RE.match(first_line)
+    if not m:
+        return {
+            "jobId": job_id,
+            "file": str(refined_file),
+            "valid": False,
+            "status": None,
+            "missingSections": [],
+            "reason": (
+                f"Invalid line-1 status in refined-request.md: {first_line!r} "
+                "(expected 'STATUS: READY' or 'STATUS: NEEDS_CONFIRMATION')"
+            ),
+        }
+    status = m.group(1)
+
+    sections = _extract_sections(lines)
+    missing: list[str] = []
+    for sec in REQUIRED_REFINED_REQUEST_SECTIONS:
+        body = sections.get(sec, "").strip()
+        if not body or REFINED_PLACEHOLDER_RE.match(body):
+            missing.append(sec)
+
+    if missing:
+        return {
+            "jobId": job_id,
+            "file": str(refined_file),
+            "valid": False,
+            "status": status,
+            "missingSections": missing,
+            "reason": f"refined-request.md missing or placeholder section(s): {', '.join(missing)}",
+        }
+
+    if require_ready and status != "READY":
+        return {
+            "jobId": job_id,
+            "file": str(refined_file),
+            "valid": False,
+            "status": status,
+            "missingSections": [],
+            "reason": (
+                "refined-request.md is awaiting user confirmation (STATUS: NEEDS_CONFIRMATION); "
+                "confirm scope/edge cases with the user and update line 1 to 'STATUS: READY' before starting Spec Kit."
+            ),
+        }
+
+    return {
+        "jobId": job_id,
+        "file": str(refined_file),
+        "valid": True,
+        "status": status,
+        "missingSections": [],
+        "reason": None,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Verify the WAIT FOR ALL parallel review barrier or approver decision gate."
@@ -557,6 +663,11 @@ def main() -> int:
         help="Validate factory/jobs/<job-id>/decision.md instead of a review round.",
     )
     parser.add_argument(
+        "--validate-refined-request",
+        action="store_true",
+        help="Validate factory/jobs/<job-id>/refined-request.md produced by prompt-refiner.",
+    )
+    parser.add_argument(
         "--require-ac-satisfaction",
         action="store_true",
         help="Require a populated ## Acceptance Criteria Satisfaction table with zero UNMET rows for APPROVE.",
@@ -574,6 +685,16 @@ def main() -> int:
         if args.roles
         else None
     )
+
+    if args.validate_refined_request:
+        report = inspect_refined_request(
+            target,
+            args.job,
+            worktree_path=args.worktree_path,
+            require_ready=True,
+        )
+        print(json.dumps(report, indent=2))
+        return 0 if report["valid"] else 2
 
     if args.validate_decision:
         report = inspect_decision(

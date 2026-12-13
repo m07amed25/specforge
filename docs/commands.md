@@ -15,7 +15,7 @@ SpecForge works across 40+ coding agents. Use whichever invocation style matches
 
 | Command | What It Does |
 |---|---|
-| `/specforge <feature>` | **Feature track:** Spec Kit SDD → build → checks → parallel reviews → approve → merge/PR |
+| `/specforge <feature>` | **Feature track:** Prompt Refiner (review cases + confirm with user) → Spec Kit SDD → build → checks → parallel reviews → approve → merge/PR |
 | `/specforge fix <bug>` | **Bugfix track:** reproduce → `rca.md` → failing regression test first → minimal fix → review → deliver |
 | `/specforge refactor <scope>` | **Refactor track:** characterization tests first → behavior-preserving refactor → review → deliver |
 | `/specforge quick <task>` | **Fast track:** minimal scope brief → targeted tests → 1-round streamlined review → deliver |
@@ -110,6 +110,7 @@ specs/001-sliding-window-api-rate/             # GitHub Spec Kit artifacts
 
 factory/jobs/001-sliding-window-api-rate/      # Orchestration, checks, reviews & audit trail
 ├── request.md                                 # Verbatim user request + metadata
+├── refined-request.md                         # Prompt Refiner's user-confirmed enhanced prompt & edge-case matrix
 ├── build.md                                   # Implementation summary, commits & rework log
 ├── checks.json / checks.md                    # Deterministic checks, secret scan & merge dry-run
 ├── round-1/
@@ -119,6 +120,13 @@ factory/jobs/001-sliding-window-api-rate/      # Orchestration, checks, reviews 
 │   └── review-code.md
 └── decision.md                                # APPROVE | ESCALATE + independent verification
 ```
+
+### Pre-Spec-Kit Feature Review (Prompt Refiner)
+
+Before Spec Kit runs on any `/specforge <feature>` job (unless `--skip-refine` is passed or `promptRefiner.enabled` is set to `false` in `factory/config.json`):
+
+1. **Prompt Refiner** (`prompt-refiner`) inspects your raw `request.md` against the codebase, constitution, and `factory/lessons.md`, then drafts `factory/jobs/<job-id>/refined-request.md` covering happy paths, edge/boundary cases, error/empty/loading states, security/auth, data/compatibility, non-goals, and testable acceptance criteria.
+2. **User Confirmation Gate (`refine`)**: SpecForge presents the enhanced brief and any open questions, pauses for your confirmation, updates `refined-request.md` to `STATUS: READY`, records `board.py approve-gate --gate refine`, and only then transitions `refining → specifying` to start Spec Kit.
 
 ### Clean Git Delivery
 

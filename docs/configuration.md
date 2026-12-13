@@ -80,6 +80,11 @@ To customize reviewer roles, checks, protected paths, PR delivery, worktree isol
     "afterTasks": false,
     "beforeMerge": false
   },
+  "promptRefiner": {
+    "enabled": true,
+    "tracks": ["feature"],
+    "requireUserConfirmation": true
+  },
   "budgets": {
     "maxTokensPerJob": 500000,
     "maxCostUsdPerJob": 5.0,
@@ -127,10 +132,12 @@ To customize reviewer roles, checks, protected paths, PR delivery, worktree isol
 | `mutation` | Disabled | Zero-dependency diff-scoped mutation testing (`mutate.py`) targeting changed non-test Python lines (`command`, `minDiffMutationScore`, `maxMutants`, `timeoutPerMutant`). |
 | `architectureRules` | `{}` | Deterministic layer boundaries (`forbiddenImports`) and dependency governance (`forbiddenDependencies`, `maxNewDependencies`). |
 | `runtimeChecks` | `{}` | Live UI/API smoke commands (with console-error detection) or HTTP contract probes, plus `factory/jobs/<job-id>/evidence/` artifact indexing. |
-| `gates` | All `false` | Configurable human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`, or `--pause-after plan`) approved via `board.py approve-gate`. |
+| `gates` | All `false` | Configurable human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`, or `--pause-after refine\|plan`) approved via `board.py approve-gate`. |
+| `promptRefiner` | Enabled for `feature` | Pre-Spec-Kit **Prompt Refiner** (`enabled`, `tracks`, `requireUserConfirmation`): reviews requests against the codebase, covers all edge/error/security/compatibility cases in `refined-request.md`, and gates `specifying` until the user confirms (`approve-gate --gate refine`). |
 | `budgets` | Uncapped (`warnAtPct: 80`) | Per-job token/USD caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `haltOnExceed`) tracked via `board.py record-usage` and shown on `dashboard.html`. |
 | `context` | Enabled (`budgetChars: 24000`) | Role-scoped Context Packer (`context_pack.py`) generating AST/symbol repo-maps, 1-hop callers, and path/role-matched lessons under `factory/jobs/<job-id>/context/`. |
 | `reviewPolicy` | Falsification on `HIGH`/`CRITICAL` | Anti-sycophancy controls: `blindToBuildNarrative`, `requireFalsificationHypotheses`, `requireFalsificationOnHighRisk`, `minFalsificationHypotheses`, and `councilOnCritical`. |
 | `modelPolicy` | `{}` | Optional per-role model routing hints (`builder`, `security`, `code`, `approver`, etc.) surfaced by `board.py start-round` and `context_pack.py`. |
+| `dashboard` | `autoOpen: true`, `127.0.0.1:8000` | Auto-starts/reuses the localhost dashboard server (`serve_dashboard.py --ensure`), opens the browser once, and surfaces the live dashboard URL to the user (`--no-dashboard` to skip). |
 
 For the complete `board.json` and `config.json` schema, see [`skills/specforge/references/board-schema.md`](../skills/specforge/references/board-schema.md).
