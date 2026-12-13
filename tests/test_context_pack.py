@@ -213,6 +213,165 @@ class TestContextPacker(unittest.TestCase):
             self.assertFalse(disabled["enabled"])
             self.assertFalse((repo / "factory" / "jobs" / "003-off" / "context").exists())
 
+    def test_superpowers_injection_live_fallback_reference_and_off_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            empty_home = base / "home"
+            repo.mkdir()
+            empty_home.mkdir()
+            _init_repo(repo)
+            _git(repo, "checkout", "-b", "factory/004-sp")
+            (repo / "src").mkdir()
+            (repo / "src" / "app.py").write_text("def run():\n    return 1\n", encoding="utf-8")
+            # Install only brainstorming locally so builder falls back to built-in directives
+            bs_skill = repo / ".agents" / "skills" / "brainstorming" / "SKILL.md"
+            bs_skill.parent.mkdir(parents=True)
+            bs_skill.write_text(
+                "---\nname: brainstorming\ndescription: test\n---\n\n# Brainstorming\n\nUNIQUE_LIVE_BRAINSTORM_RULE_XYZ\n",
+                encoding="utf-8",
+            )
+            (repo / "factory" / "jobs" / "004-sp").mkdir(parents=True, exist_ok=True)
+            (repo / "factory" / "jobs" / "004-sp" / "request.md").write_text("# Request\nAdd search.\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "feat: app and request")
+
+            # 1. Auto mode: live SKILL.md (frontmatter stripped) + fallback for uninstalled skills
+            pack = build_context_pack(
+                repo,
+                job_id="004-sp",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["prompt-refiner", "builder", "security"],
+                home_dir=empty_home,
+            )
+            self.assertEqual(pack["superpowers"]["injectMode"], "auto")
+            self.assertEqual(pack["superpowers"]["sources"]["brainstorming"], "installed")
+            self.assertEqual(pack["superpowers"]["sources"]["test-driven-development"], "fallback")
+            ctx_dir = repo / "factory" / "jobs" / "004-sp" / "context"
+            pr_md = (ctx_dir / "prompt-refiner.md").read_text(encoding="utf-8")
+            self.assertIn("## Superpowers Thinking Protocol", pr_md)
+            self.assertIn("SpecForge Boundary Adapter", pr_md)
+            self.assertIn("UNIQUE_LIVE_BRAINSTORM_RULE_XYZ", pr_md)
+            self.assertNotIn("description: test", pr_md)
+
+            b_md = (ctx_dir / "builder.md").read_text(encoding="utf-8")
+            self.assertIn("## Superpowers Thinking Protocol", b_md)
+            self.assertIn("test-driven-development", b_md)
+
+            # 2. Reference mode: paths/names only, no inlined body
+            (repo / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": True, "injectMode": "reference"}}),
+                encoding="utf-8",
+            )
+            pack_ref = build_context_pack(
+                repo,
+                job_id="004-sp",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["prompt-refiner"],
+                home_dir=empty_home,
+            )
+            self.assertEqual(pack_ref["superpowers"]["sources"]["brainstorming"], "reference")
+            pr_ref = (ctx_dir / "prompt-refiner.md").read_text(encoding="utf-8")
+            self.assertIn(".agents/skills/brainstorming/SKILL.md", pr_ref)
+            self.assertNotIn("UNIQUE_LIVE_BRAINSTORM_RULE_XYZ", pr_ref)
+
+            # 3. Off mode and per-role empty override
+            (repo / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": True, "injectMode": "off"}}),
+                encoding="utf-8",
+            )
+            build_context_pack(
+                repo,
+                job_id="004-sp",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["prompt-refiner"],
+                home_dir=empty_home,
+            )
+            self.assertNotIn("## Superpowers Thinking Protocol", (ctx_dir / "prompt-refiner.md").read_text(encoding="utf-8"))
+
+            (repo / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": True, "injectMode": "auto", "roleSkills": {"builder": []}}}),
+                encoding="utf-8",
+            )
+            build_context_pack(
+                repo,
+                job_id="004-sp",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["security"],
+                home_dir=empty_home,
+            )
+            self.assertNotIn("## Superpowers Thinking Protocol", (ctx_dir / "builder.md").read_text(encoding="utf-8"))
+            self.assertIn("## Superpowers Thinking Protocol", (ctx_dir / "security.md").read_text(encoding="utf-8"))
+
+    def test_superpowers_all_roles_pre_diff_and_tight_budget_preserves_repo_map(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            empty_home = base / "home"
+            repo.mkdir()
+            empty_home.mkdir()
+            _init_repo(repo)
+            _git(repo, "checkout", "-b", "factory/005-plan")
+            (repo / "factory" / "jobs" / "005-plan").mkdir(parents=True, exist_ok=True)
+            (repo / "factory" / "jobs" / "005-plan" / "request.md").write_text(
+                "# Raw Request\nAdd RBAC roles.\n",
+                encoding="utf-8",
+            )
+            (repo / "factory" / "jobs" / "005-plan" / "refined-request.md").write_text(
+                "STATUS: READY\n\n# Refined\nEnforce RBAC.\n",
+                encoding="utf-8",
+            )
+            # Pre-diff: zero commits on feature branch, --all-roles works cleanly
+            pack_all = build_context_pack(
+                repo,
+                job_id="005-plan",
+                base_branch="main",
+                branch_ref="HEAD",
+                all_roles=True,
+                home_dir=empty_home,
+            )
+            for expected_role in ("orchestrator", "prompt-refiner", "spec-coordinator", "bug-investigator", "builder", "approver"):
+                self.assertIn(expected_role, pack_all["writtenFiles"])
+            ctx_dir = repo / "factory" / "jobs" / "005-plan" / "context"
+            pr_text = (ctx_dir / "prompt-refiner.md").read_text(encoding="utf-8")
+            self.assertIn("Add RBAC roles.", pr_text)
+            self.assertIn("Enforce RBAC.", pr_text)
+            self.assertIn("## Superpowers Thinking Protocol", pr_text)
+
+            # Tight budget with huge 20KB SKILL.md must NOT crowd out Symbol Repo-Map
+            (repo / "src").mkdir()
+            (repo / "src" / "calc.py").write_text("def compute_total(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+            big_tdd = repo / ".agents" / "skills" / "test-driven-development" / "SKILL.md"
+            big_tdd.parent.mkdir(parents=True)
+            big_tdd.write_text("# TDD\n" + ("LONG_RULE_LINE\n" * 1500), encoding="utf-8")
+            (repo / "factory" / "config.json").write_text(
+                json.dumps(
+                    {
+                        "context": {"enabled": True, "budgetChars": 2500},
+                        "superpowers": {"enabled": True, "injectMode": "auto", "maxSkillChars": 4000},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "feat: calc")
+            build_context_pack(
+                repo,
+                job_id="005-plan",
+                base_branch="main",
+                branch_ref="HEAD",
+                roles=["code"],
+                home_dir=empty_home,
+            )
+            b_text = (ctx_dir / "builder.md").read_text(encoding="utf-8")
+            self.assertLessEqual(len(b_text), 2500)
+            self.assertIn("def compute_total", b_text)
+            self.assertIn("## Superpowers Thinking Protocol", b_text)
+
 
 if __name__ == "__main__":
     unittest.main()
