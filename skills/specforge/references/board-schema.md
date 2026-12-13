@@ -132,6 +132,11 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
     "afterTasks": false,
     "beforeMerge": false
   },
+  "promptRefiner": {
+    "enabled": true,
+    "tracks": ["feature"],
+    "requireUserConfirmation": true
+  },
   "budgets": {
     "maxTokensPerJob": 500000,
     "maxCostUsdPerJob": 5.0,
@@ -144,6 +149,11 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
     "autoScaffold": true,
     "contextFile": ".impeccable.md",
     "requireForUi": false
+  },
+  "dashboard": {
+    "autoOpen": true,
+    "host": "127.0.0.1",
+    "port": 8000
   }
 }
 ```
@@ -160,9 +170,11 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 - `verification`: Configures diff-aware coverage thresholds (`minDiffCoverage`, `coverageReportPath`, `requireCoverageReport` supporting LCOV `lcov.info` & Cobertura `coverage.xml`) and `requireBugfixTddEvidence` (verifies regression test changes + `## Red-to-Green TDD Evidence` in `build.md` for `bugfix` tracks).
 - `architectureRules`: Deterministic layer/dependency guardrails enforced by `run_checks.py` (`forbiddenImports`, `forbiddenDependencies`, `maxNewDependencies`).
 - `runtimeChecks`: Optional command-based (Playwright/smoke tests with console-error detection) or HTTP contract probes (`url`, `expectStatus`, `expectBody`) run by `run_checks.py` alongside `factory/jobs/<job-id>/evidence/` artifact inventorying.
-- `gates`: Optional human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`; also configurable per-job via `create-job --pause-after plan|tasks|merge`). `board.py transition` programmatically blocks progression until `board.py approve-gate --job <id> --gate <gate>` (or `--override`).
+- `gates`: Optional human-in-the-loop checkpoints (`afterPlan`, `afterTasks`, `beforeMerge`; also configurable per-job via `create-job --pause-after refine|plan|tasks|merge`). `board.py transition` programmatically blocks progression until `board.py approve-gate --job <id> --gate <gate>` (or `--override`).
+- `promptRefiner`: Controls the pre-Spec-Kit **Prompt Refiner** (`references/roles/prompt-refiner.md`) that reviews raw requests against the codebase, covers all edge/error/security/compatibility cases in `factory/jobs/<id>/refined-request.md`, and confirms alignment with the user before Spec Kit starts. Defaults to `enabled: true`, `tracks: ["feature"]`, `requireUserConfirmation: true`. Can be overridden per-job with `create-job --skip-refine`.
 - `budgets`: Optional per-job token/USD cost caps (`maxTokensPerJob`, `maxCostUsdPerJob`, `warnAtPct`, `haltOnExceed`). Usage is recorded via `board.py record-usage` and surfaced in `dashboard.html`; when exceeded with `haltOnExceed: true`, `board.py transition` blocks forward active stages until human escalation/override.
 - `impeccable`: Controls **Impeccable** (`pbakaus/impeccable`) UI/UX integration during `init_factory.py` and UI/UX roles: `enabled` (default `true`), `onlyForFrontend` (default `true` — only scaffolds `.impeccable.md`, warns in `--prereqs`, and installs Impeccable when a web/mobile/desktop frontend is detected or `--force-impeccable` is passed), `autoScaffold` (default `true` — copies starter `assets/impeccable.md` if missing), `contextFile` (default `".impeccable.md"`), and `requireForUi` (default `false` — when `true`, `--prereqs` fails if Impeccable is not installed on applicable repos).
+- `dashboard`: Controls automatic launch of the live visual dashboard (`serve_dashboard.py --ensure`): `autoOpen` (default `true` — starts/reuses a localhost-only server, opens the browser once on first start, and prompts the user to open the returned link on `init`, active job runs, and `status`; opt out per run with `--no-dashboard`), `host` (default `"127.0.0.1"`; restricted to localhost bindings `127.0.0.1`, `localhost`, `::1`), and `port` (default `8000`; automatically falls back to the next free port if busy).
 
 ## Valid Enum Values
 
@@ -170,8 +182,8 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 |---|---|
 | `jobType` | `feature`, `bugfix`, `refactor`, `quick` |
 | `deliveryMode` | `local`, `pr` |
-| `stage` | `specifying`, `clarifying`, `planning`, `tasks`, `analyzing`, `implementing`, `review`, `rework`, `approving`, `pr-open`, `merging`, `merged`, `needs-human`, `cancelled` |
-| `sddPhase` | `specify`, `clarify`, `plan`, `checklist`, `tasks`, `analyze`, `implement`, `reproduce`, `rca`, `characterize` |
+| `stage` | `refining`, `specifying`, `clarifying`, `planning`, `tasks`, `analyzing`, `implementing`, `review`, `rework`, `approving`, `pr-open`, `merging`, `merged`, `needs-human`, `cancelled` |
+| `sddPhase` | `refine`, `specify`, `clarify`, `plan`, `checklist`, `tasks`, `analyze`, `implement`, `reproduce`, `rca`, `characterize` |
 | `reviews.<role>` | `pending`, `PASS`, `CHANGES` |
 | `decision` | `pending`, `APPROVE`, `ESCALATE` |
 | `checksStatus` | `pending`, `PASS`, `FAIL` |
@@ -179,8 +191,9 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 
 ## Allowed Transitions (Enforced by `scripts/board.py`)
 
-1. **Feature track (strict)**: `specifying` -> `clarifying` -> `planning` -> `tasks` -> `analyzing` -> `implementing` -> `review`
-2. **Lightweight tracks (`bugfix`, `refactor`, `quick`)**: Also allow `specifying` -> `planning` | `implementing`, `planning` -> `implementing`, `tasks` -> `implementing`
+1. **Feature track (strict)**: `refining` *(when `promptRefiner` is active)* -> `specifying` -> `clarifying` -> `planning` -> `tasks` -> `analyzing` -> `implementing` -> `review`
+   - Leaving `refining` is programmatically blocked unless `validate_round.py --validate-refined-request` confirms `factory/jobs/<id>/refined-request.md` has `STATUS: READY` + all required sections AND (when `afterRefine` gate is enabled) `board.py approve-gate --job <id> --gate refine` has been recorded.
+2. **Lightweight tracks (`bugfix`, `refactor`, `quick`)**: Also allow `refining` -> `planning` | `implementing`, `specifying` -> `planning` | `implementing`, `planning` -> `implementing`, `tasks` -> `implementing`
 3. **`start-round` guard**: Permitted only from `implementing`, `rework`, `review`, or `needs-human` (unless `--override`)
 4. `review` -> `approving` *(programmatically blocked unless `validate_round.py --check-freshness` confirms all profile roles = `PASS`)*
 5. `review` -> `rework` *(when >= 1 verdict = `CHANGES` and `round < maxRounds`, unless `--override`)*
@@ -202,6 +215,8 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
 ## Interrupted Job Recovery (`scripts/board.py recover`)
 
 `scripts/board.py recover --target .` transparently inspects `worktreePath` (if active on disk) or primary repo root to pinpoint the true checkpoint:
+- `factory/jobs/<id>/refined-request.md` valid (`STATUS: READY`) awaiting `refine` gate -> `refining_awaiting_confirmation` (`refining`)
+- `factory/jobs/<id>/refined-request.md` valid and confirmed -> `refining_complete` (`specifying`)
 - `specs/<id>/spec.md` with `[NEEDS CLARIFICATION]` -> `specifying_complete` (`clarifying`)
 - `specs/<id>/spec.md` with zero `[NEEDS CLARIFICATION]` -> `clarifying_complete` (`planning`)
 - `factory/jobs/<id>/rca.md` (for `bugfix`) -> `rca_complete` (`implementing`)

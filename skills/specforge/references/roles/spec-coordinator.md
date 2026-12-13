@@ -14,7 +14,7 @@ Translate the request into observable outcomes, explicit non-goals, constraints,
 ## Responsibilities
 
 1. Execute the repository's native GitHub Spec Kit commands (using the exact command names detected by `init_factory.py` from `.specify/integration.json`, whether hyphenated `/speckit-*` or dotted `/speckit.*`) in strict sequence:
-   - **Specify** (`speckit.commands.specify`) — Author `spec.md` and `checklists/requirements.md` from the persisted feature request.
+   - **Specify** (`speckit.commands.specify`) — Author `spec.md` and `checklists/requirements.md` from `factory/jobs/<job-id>/refined-request.md` (the user-confirmed enhanced feature prompt produced by `prompt-refiner`, when present) alongside `factory/jobs/<job-id>/request.md`. Preserve every confirmed edge case, constraint, acceptance criterion, and non-goal from `refined-request.md`.
    - **Clarify** (`speckit.commands.clarify`) — Resolve ambiguities and eliminate `[NEEDS CLARIFICATION]` markers in `spec.md`.
    - **Plan** (`speckit.commands.plan`) — Run the repo's native Spec Kit `setup-plan` script (`ps`/`sh`/`py` per `speckit.scriptType`) and generate `plan.md` plus relevant design artifacts (`research.md`, `data-model.md`, `contracts/`, `quickstart.md`) only when applicable.
    - **Checklist** (`speckit.commands.checklist`) — When the feature involves security, complex UX/UI, or external contracts, generate targeted quality checklists in `specs/<job-id>/checklists/`.
@@ -29,7 +29,8 @@ Always read from repository files provided by the orchestrator (never assume unw
 - `.specify/memory/constitution.md`
 - `factory/lessons.md` (institutional engineering lessons from prior jobs — honor every applicable rule)
 - `AGENTS.md` / `CLAUDE.md` (and repository manifests such as `package.json`, `pyproject.toml`, etc. if present)
-- `factory/jobs/<job-id>/request.md`
+- `factory/jobs/<job-id>/refined-request.md` *(primary user-confirmed enhanced prompt & edge-case matrix when present)*
+- `factory/jobs/<job-id>/request.md` *(verbatim original user request for traceability)*
 - Existing files inside `specs/<job-id>/`
 - During rework: `factory/jobs/<job-id>/round-<N>/review-*.md` and `factory/jobs/<job-id>/rework-note.md` (if present)
 - The installed GitHub Spec Kit command/skill instructions for the target repository

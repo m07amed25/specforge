@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 REQUIRED_ROLES = [
+    "prompt-refiner.md",
     "spec-coordinator.md",
     "bug-investigator.md",
     "builder.md",
@@ -174,6 +175,16 @@ def check_roles_and_portable_assets(root: Path, failures: list[str], checks: lis
         if fname == "approver.md":
             if "APPROVE" not in text or "ESCALATE" not in text:
                 failures.append("Missing APPROVE/ESCALATE contract in approver.md")
+        if fname == "prompt-refiner.md":
+            for marker in (
+                "STATUS: READY",
+                "STATUS: NEEDS_CONFIRMATION",
+                "## Enhanced Feature Prompt",
+                "## Cases & Edge-Case Coverage",
+                "## User Confirmation",
+            ):
+                if marker not in text:
+                    failures.append(f"Missing required prompt-refiner contract marker {marker!r} in prompt-refiner.md")
         checks.append(f"role:{fname}")
 
     for rel in (

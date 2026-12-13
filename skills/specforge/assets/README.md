@@ -4,7 +4,8 @@ This folder stores SpecForge's live job state (`board.json`), task queue (`backl
 
 ```mermaid
 flowchart LR
-    Req([Feature / Fix / Refactor / Quick]) --> Prep[Plan / Spec / RCA]
+    Req([Feature / Fix / Refactor / Quick]) --> Ref["Refine & Confirm<br/>Prompt Refiner (Features)"]
+    Ref --> Prep[Spec Kit / RCA / Plan]
     Prep --> Impl[Build on factory/job-id]
     Impl --> Checks[Automated Checks<br/>Tests · Secrets · Risk]
     Checks --> Rev[Parallel Read-Only Reviews]
@@ -14,6 +15,7 @@ flowchart LR
     App -->|ESCALATE| Human([needs-human])
 
     style Req fill:#111827,stroke:#334155,color:#F8FAFC
+    style Ref fill:#1E293B,stroke:#F59E0B,color:#F8FAFC
     style Impl fill:#EA580C,stroke:#C2410C,color:#FFFFFF
     style Checks fill:#0F172A,stroke:#38BDF8,color:#F8FAFC
     style Deliver fill:#059669,stroke:#047857,color:#FFFFFF
@@ -31,7 +33,7 @@ Invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 | Command | What It Does |
 |---|---|
 | `/specforge init` | Confirm project type, scaffold `factory/` + constitution, detect & install Git/Spec Kit (+ Impeccable & `.impeccable.md` for frontend/UI projects only), and configure `config.json` |
-| `/specforge <feature>` | Full Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
+| `/specforge <feature>` | Prompt Refiner (review cases + confirm with user) → Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
 | `/specforge fix <bug>` | Reproduce → `rca.md` → failing regression test first → minimal fix → review |
 | `/specforge refactor <scope>` | Characterization tests first → behavior-preserving refactor → review |
 | `/specforge quick <task>` | Fast track for small chores/hotfixes with targeted tests & 1-round review |
@@ -44,12 +46,16 @@ Invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 | `/specforge cancel <id> [reason]` | Cancel a non-merged job cleanly and keep its audit trail |
 | `/specforge release [since]` | Generate grouped Markdown release notes from merged jobs |
 
-### 2. Open the Live Dashboard
+### 2. Live Dashboard (Auto-Opens Automatically)
+
+SpecForge automatically starts the localhost dashboard server, opens your browser, and prints the dashboard link on `/specforge init`, active job runs, and `/specforge status` (opt out via `--no-dashboard` or `"dashboard": { "autoOpen": false }` in `factory/config.json`).
+
+To launch, check, or stop it manually:
 
 ```bash
-python3 skills/specforge/scripts/serve_dashboard.py --target .
-# Windows: python skills/specforge/scripts/serve_dashboard.py --target .
-# Open http://127.0.0.1:8000/factory/dashboard.html
+python3 skills/specforge/scripts/serve_dashboard.py --target . --ensure
+# Windows: python skills/specforge/scripts/serve_dashboard.py --target . --ensure
+# Stop background server: python3 skills/specforge/scripts/serve_dashboard.py --target . --stop
 ```
 
 *(You can also run `python3 -m http.server` from the repo root, though `serve_dashboard.py` adds active worktree artifact resolution and the **Live Git Diff** tab.)*
@@ -63,10 +69,10 @@ python3 skills/specforge/scripts/serve_dashboard.py --target .
 | `factory/board.json` | Durable job state — mutated **only** by the orchestrator via `scripts/board.py` |
 | `factory/backlog.md` | Markdown task queue supporting `[bugfix]`/`[refactor]`/`[quick]` & `[depends: <id>]` |
 | `factory/lessons.md` | Engineering lessons captured from rework so future jobs avoid repeat mistakes |
-| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `prLoop`, `supplyChain`, `migrations`, `contracts`, `gates`, `budgets`, and `impeccable` |
+| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `prLoop`, `supplyChain`, `migrations`, `contracts`, `gates`, `promptRefiner`, `budgets`, `impeccable`, and `dashboard` |
 | `.impeccable.md` | *(Frontend/UI projects only)* Project design context scaffolded & initialized via `/impeccable init` during `/specforge init` for `builder`, `reviewer-ui`, and `reviewer-ux` with `pbakaus/impeccable` |
 | `factory/dashboard.html` | Self-contained HTML/CSS/JS live dashboard (zero build steps, zero external CDNs) |
-| `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `ci-triage.md`, `round-<N>/review-*.md`, `decision.md` |
+| `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `refined-request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `ci-triage.md`, `round-<N>/review-*.md`, `decision.md` |
 
 ---
 

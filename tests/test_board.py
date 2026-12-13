@@ -104,11 +104,13 @@ class TestBoardCLI(unittest.TestCase):
             board = json.loads((root / "factory" / "board.json").read_text(encoding="utf-8"))
             self.assertEqual(len(board["jobs"]), 1)
             job = board["jobs"][0]
-            self.assertEqual(job["stage"], "specifying")
+            self.assertEqual(job["stage"], "refining")
+            self.assertEqual(job["sddPhase"], "refine")
+            self.assertTrue(job["gates"]["afterRefine"])
             self.assertEqual(job["worktreePath"], "../wt-001-rate-limit")
             self.assertEqual(len(job["stageHistory"]), 1)
 
-            # Illegal transition: specifying -> merged must fail!
+            # Illegal transition: refining -> merged must fail!
             bad = run_cmd(
                 [
                     sys.executable,
@@ -125,8 +127,40 @@ class TestBoardCLI(unittest.TestCase):
             )
             self.assertNotEqual(bad.returncode, 0)
 
-            # Walk valid transitions to review
+            # Complete prompt refinement + user confirmation gate before entering Spec Kit
+            refined_path = root / "factory" / "jobs" / "001-rate-limit" / "refined-request.md"
+            refined_path.parent.mkdir(parents=True, exist_ok=True)
+            refined_path.write_text(
+                "STATUS: READY\n\n"
+                "# Refined Feature Prompt: Add API rate limiting\n\n"
+                "## Enhanced Feature Prompt\nAdd sliding-window API rate limiting across /api/v1/* endpoints.\n\n"
+                "## Cases & Edge-Case Coverage\n- Happy paths, 429 burst limits, Retry-After header, Redis outage fallback.\n\n"
+                "## Acceptance Criteria\n- [ ] AC-1: Requests over limit return HTTP 429 with Retry-After.\n\n"
+                "## Non-Goals & Constraints\n- Do not change existing auth middleware signatures.\n\n"
+                "## User Confirmation\n- Confirmed by user as drafted.\n",
+                encoding="utf-8",
+            )
+            ap_ref = run_cmd(
+                [
+                    sys.executable,
+                    str(BOARD_SCRIPT),
+                    "approve-gate",
+                    "--target",
+                    str(root),
+                    "--job",
+                    "001-rate-limit",
+                    "--gate",
+                    "refine",
+                    "--note",
+                    "Confirmed scope and edge cases",
+                ],
+                root,
+            )
+            self.assertEqual(ap_ref.returncode, 0, ap_ref.stderr)
+
+            # Walk valid transitions from refining -> specifying -> ... -> implementing
             for stg, phase in [
+                ("specifying", "specify"),
                 ("clarifying", "clarify"),
                 ("planning", "plan"),
                 ("tasks", "tasks"),

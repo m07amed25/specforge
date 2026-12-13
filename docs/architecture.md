@@ -10,7 +10,10 @@ This guide explains how SpecForge's pipeline, safety gates, role boundaries, Pyt
 flowchart TD
     REQ(["User Prompt or /specforge next"]) --> TRACK{"Select Track"}
 
-    TRACK -- "feature" --> SDD["Spec Coordinator: Specify → Clarify → Plan → Tasks → Analyze"]
+    TRACK -- "feature" --> REF["Prompt Refiner: Audit Codebase & Cover Edge Cases (refined-request.md)"]
+    REF --> UCONF{"User Confirmation Gate<br/>(STATUS: READY + approve-gate refine)"}
+    UCONF -- "Answers / edits" --> REF
+    UCONF -- "Confirmed" --> SDD["Spec Coordinator: Specify → Clarify → Plan → Tasks → Analyze"]
     TRACK -- "fix" --> RCA["Bug Investigator: Reproduce → rca.md → Failing Test Plan"]
     TRACK -- "refactor" --> CHAR["Plan: Invariants + Characterization Tests First"]
     TRACK -- "quick" --> FAST["Minimal Scope Brief"]
@@ -50,6 +53,8 @@ flowchart TD
     PR --> MEM
 
     style REQ fill:#111827,stroke:#334155,color:#F8FAFC
+    style REF fill:#1E293B,stroke:#F59E0B,color:#F8FAFC
+    style UCONF fill:#1E293B,stroke:#F59E0B,color:#F8FAFC
     style BUILD fill:#EA580C,stroke:#C2410C,color:#FFFFFF
     style CHECKS fill:#0F172A,stroke:#38BDF8,color:#F8FAFC
     style BARRIER fill:#1E293B,stroke:#F97316,color:#F8FAFC
@@ -69,6 +74,7 @@ No specialist role can edit `factory/board.json`, merge branches, or approve its
 ```mermaid
 flowchart LR
     ORCH["Orchestrator (/specforge)"] -->|"sole writer via board.py"| BOARD["factory/board.json · backlog.md · lessons.md · Git Merge/PR"]
+    PR["Prompt Refiner"] -->|"write only"| REF_F["factory/jobs/job-id/refined-request.md"]
     SC["Spec Coordinator"] -->|"write only"| SPECS["specs/job-id/*"]
     BI["Bug Investigator"] -->|"write only"| RCA_F["factory/jobs/job-id/rca.md"]
     BLD["Builder (builder-job-id)"] -->|"write on feature branch"| CODE["App Code · Tests · tasks.md checkmarks · build.md"]
@@ -76,16 +82,18 @@ flowchart LR
     APP["Approver (Read-Only)"] -->|"write only"| DEC["factory/jobs/job-id/decision.md"]
 
     style ORCH fill:#111827,stroke:#F97316,color:#F8FAFC
+    style PR fill:#1E293B,stroke:#F59E0B,color:#F8FAFC
     style BLD fill:#EA580C,stroke:#C2410C,color:#FFFFFF
     style REV fill:#1E293B,stroke:#38BDF8,color:#F8FAFC
     style APP fill:#059669,stroke:#047857,color:#FFFFFF
 ```
 
-### All 12 Role Playbooks (`skills/specforge/references/roles/`)
+### All 13 Role Playbooks (`skills/specforge/references/roles/`)
 
 | Role | Playbook | Exclusive Write Boundary | Responsibility |
 |---|---|---|---|
-| **Spec Coordinator** | [`spec-coordinator.md`](../skills/specforge/references/roles/spec-coordinator.md) | `specs/<job-id>/` | Runs native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze`. |
+| **Prompt Refiner** | [`prompt-refiner.md`](../skills/specforge/references/roles/prompt-refiner.md) | `factory/jobs/<job-id>/refined-request.md` | Reviews raw feature requests against the codebase, covers all edge/error/security/compatibility cases, and confirms alignment with the user before Spec Kit starts. |
+| **Spec Coordinator** | [`spec-coordinator.md`](../skills/specforge/references/roles/spec-coordinator.md) | `specs/<job-id>/` | Runs native Spec Kit `Specify → Clarify → Plan → Checklist → Tasks → Analyze` from the user-confirmed `refined-request.md`. |
 | **Bug Investigator** | [`bug-investigator.md`](../skills/specforge/references/roles/bug-investigator.md) | `factory/jobs/<job-id>/rca.md` | Reproduces bugs, isolates root cause with evidence, and defines the failing-test-first plan. |
 | **Builder** | [`builder.md`](../skills/specforge/references/roles/builder.md) | App code, tests, `tasks.md` checkmarks, `build.md` | Implements changes on `factory/<job-id>`, runs checks, commits cleanly, and resumes on rework. |
 | **Security Reviewer** | [`reviewer-security.md`](../skills/specforge/references/roles/reviewer-security.md) | `round-<N>/review-security.md` | Audits injection vectors, auth/privilege boundaries, secrets, SSRF/CSRF/CORS, and dependencies. |
@@ -119,15 +127,15 @@ All state transitions, prerequisite checks, blast-radius analysis, verification 
 | Script | Responsibility |
 |---|---|
 | [`init_factory.py`](../skills/specforge/scripts/init_factory.py) | Non-destructive `factory/` bootstrapper, `--prereqs` checklist, Git/Spec Kit/stack detector, `config.json` validator, and `--doctor` Agent Readiness scorer. |
-| [`board.py`](../skills/specforge/scripts/board.py) | Sole-writer CLI for `factory/board.json` (atomic UTF-8 no-BOM writes, state-machine guards, auto-routed role enforcement, `CRITICAL` risk gate, `generate-pr-body`, worktree resolution, backlog, PR tracking, cancellation, changelog, crash recovery). |
-| [`validate_round.py`](../skills/specforge/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier + `--validate-decision` (with optional AC Satisfaction rubric and branch/worktree-aware `--check-freshness`). |
+| [`board.py`](../skills/specforge/scripts/board.py) | Sole-writer CLI for `factory/board.json` (atomic UTF-8 no-BOM writes, `refining` stage & `refine` confirmation gate, state-machine guards, auto-routed role enforcement, `CRITICAL` risk gate, `generate-pr-body`, worktree resolution, backlog, PR tracking, cancellation, changelog, crash recovery). |
+| [`validate_round.py`](../skills/specforge/scripts/validate_round.py) | Programmatic `WAIT FOR ALL` anti-rubber-stamp barrier, `--validate-refined-request` (`refined-request.md` readiness/section gate), and `--validate-decision` (with optional AC Satisfaction rubric and branch/worktree-aware `--check-freshness`). |
 | [`blast_radius.py`](../skills/specforge/scripts/blast_radius.py) | Deterministic diff blast-radius risk scorer (`LOW`/`MEDIUM`/`HIGH`/`CRITICAL`), reverse-import fan-in hotspot analyzer, public API signature change detector, specialist auto-role router, and Spec-to-Code Traceability Matrix builder. |
 | [`verify_rules.py`](../skills/specforge/scripts/verify_rules.py) | Deterministic diff-aware coverage checker (LCOV/Cobertura), bugfix Red-to-Green TDD verifier, architectural boundary & dependency rules checker, isolated holdout scenario runner, and live UI/API runtime smoke-check runner. |
 | [`mutate.py`](../skills/specforge/scripts/mutate.py) | Zero-dependency diff-scoped AST mutation engine targeting changed non-test Python lines with guaranteed file restoration and score gating. |
 | [`context_pack.py`](../skills/specforge/scripts/context_pack.py) | Zero-dependency role-scoped Context Packer generating budget-capped AST/symbol repo-maps, 1-hop callers, path-matched lessons, holdout isolation, and blind-review slices. |
 | [`run_checks.py`](../skills/specforge/scripts/run_checks.py) | Deterministic check runner (`checks.json` + `checks.md`), hardcoded secret & `.env` diff scanner, `protectedPaths` guardrail, blast-radius & traceability report, architecture/coverage/TDD/runtime/holdout/mutation verifier, and `git merge-tree` conflict dry-run. |
 | [`serve_dashboard.py`](../skills/specforge/scripts/serve_dashboard.py) | Localhost-only HTTP server with transparent worktree artifact resolution and read-only `/api/diff/<job-id>`. |
-| [`check_integrity.py`](../skills/specforge/scripts/check_integrity.py) | Verifies template sync, Python script compilation, `board.json` schema/BOM hygiene, all 12 role contracts, and `node --check` on dashboard JS. |
+| [`check_integrity.py`](../skills/specforge/scripts/check_integrity.py) | Verifies template sync, Python script compilation, `board.json` schema/BOM hygiene, all 13 role contracts, and `node --check` on dashboard JS. |
 
 ### Full CLI Reference
 
@@ -138,14 +146,14 @@ python3 skills/specforge/scripts/init_factory.py --target . [--check-only] [--do
 
 # 2. Sole-writer board.json state machine, backlog, PR, cancel, changelog & recovery
 python3 skills/specforge/scripts/board.py allocate-id      --target . --title "<title>" [--slug "<slug>"]
-python3 skills/specforge/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--type feature|bugfix|refactor|quick] [--issue "<ref>"] [--delivery-mode local|pr] [--backlog-item "<item>"] [--worktree-path "<path>"]
+python3 skills/specforge/scripts/board.py create-job       --target . --id "<job-id>" --title "<title>" [--type feature|bugfix|refactor|quick] [--issue "<ref>"] [--delivery-mode local|pr] [--backlog-item "<item>"] [--worktree-path "<path>"] [--pause-after refine|plan|tasks|merge] [--skip-refine]
 python3 skills/specforge/scripts/board.py transition       --target . --job "<job-id>" --stage "<stage>" [--sdd-phase "<phase>"] [--decision "<APPROVE|ESCALATE>"] [--escalation-reason "<reason>"] [--override]
 python3 skills/specforge/scripts/board.py start-round      --target . --job "<job-id>" [--round <N>]
 python3 skills/specforge/scripts/board.py record-round     --target . --job "<job-id>" --round <N> [--check-freshness]
 python3 skills/specforge/scripts/board.py update-metrics   --target . --job "<job-id>" [--base-branch "<branch>"]
 python3 skills/specforge/scripts/board.py record-pr        --target . --job "<job-id>" --url "<pr-url>" [--status open|ci-running|ci-passed|ci-failed|merged]
 python3 skills/specforge/scripts/board.py generate-pr-body --target . --job "<job-id>" [--base-branch "<branch>"] [--output "<path>"]
-python3 skills/specforge/scripts/board.py approve-gate     --target . --job "<job-id>" --gate plan|tasks|merge [--note "<note>"]
+python3 skills/specforge/scripts/board.py approve-gate     --target . --job "<job-id>" --gate refine|plan|tasks|merge [--note "<note>"]
 python3 skills/specforge/scripts/board.py record-usage     --target . --job "<job-id>" [--tokens-in <N>] [--tokens-out <N>] [--cost-usd <F>] [--stage "<stage>"]
 python3 skills/specforge/scripts/board.py add-backlog      --target . --item "<text>" [--type feature|bugfix|refactor|quick] [--depends "<job-id>"]
 python3 skills/specforge/scripts/board.py complete-backlog --target . --job "<job-id>"
@@ -159,12 +167,14 @@ python3 skills/specforge/scripts/run_checks.py --target . --job "<job-id>" [--au
 # 3b. Standalone blast-radius risk scorer & auto-role router (JSON or Markdown)
 python3 skills/specforge/scripts/blast_radius.py --target . [--base-branch "<branch>"] [--branch HEAD] [--markdown]
 
-# 4. Standalone review barrier & decision validator (exit 0 = valid, 2 = incomplete/invalid)
+# 4. Standalone prompt-refiner, review barrier & decision validator (exit 0 = valid, 2 = incomplete/invalid)
+python3 skills/specforge/scripts/validate_round.py --target . --job "<job-id>" --validate-refined-request [--worktree-path "<path>"]
 python3 skills/specforge/scripts/validate_round.py --target . --job "<job-id>" --round <N> [--check-freshness] [--worktree-path "<path>"] [--branch "<branch>"] [--roles "security,code"]
 python3 skills/specforge/scripts/validate_round.py --target . --job "<job-id>" --validate-decision [--check-freshness]
 
-# 5. Live visual dashboard server
-python3 skills/specforge/scripts/serve_dashboard.py --target . [--port 8000] [--no-open]
+# 5. Live visual dashboard server (auto-launched by /specforge; or run manually)
+python3 skills/specforge/scripts/serve_dashboard.py --target . --ensure --json
+python3 skills/specforge/scripts/serve_dashboard.py --target . [--port 8000] [--no-open] [--status | --stop]
 
 # 6. Repository integrity verifier
 python3 skills/specforge/scripts/check_integrity.py --root .
@@ -178,7 +188,12 @@ python3 skills/specforge/scripts/check_integrity.py --root .
 
 ```mermaid
 stateDiagram-v2
-    [*] --> specifying: create-job
+    [*] --> refining: create-job (feature)
+    [*] --> specifying: create-job (bugfix / refactor / quick / --skip-refine)
+
+    refining --> specifying: refined-request READY + refine gate
+    refining --> needs_human: user pause / escalation
+    refining --> cancelled: /specforge cancel
 
     specifying --> clarifying: feature track
     clarifying --> planning
@@ -204,6 +219,7 @@ stateDiagram-v2
     pr_open --> merged: PR merged
     pr_open --> rework: PR feedback
 
+    needs_human --> refining: resume refine
     needs_human --> rework: /specforge rework
     needs_human --> merging: /specforge approve
     needs_human --> cancelled: /specforge cancel
@@ -223,7 +239,7 @@ flowchart LR
     subgraph WT["Isolated Worktree (../wt-job-id on factory/job-id)"]
         WCODE["Feature Code + Tests"]
         WSPEC["specs/job-id/*"]
-        WJOBS["factory/jobs/job-id/* (build, checks, reviews, decision)"]
+        WJOBS["factory/jobs/job-id/* (request, refined-request, build, checks, reviews, decision)"]
     end
 
     BROWSER["Browser: /factory/dashboard.html"] -->|"Polls board.json + /api/diff/job-id"| SRV
@@ -249,7 +265,7 @@ SpecForge ships with a zero-dependency `unittest` suite and automated integrity 
 # Run all unit & integration tests
 python -m unittest discover -s tests -v
 
-# Verify template sync, script syntax, board JSON hygiene, 12 role contracts & dashboard JS
+# Verify template sync, script syntax, board JSON hygiene, 13 role contracts & dashboard JS
 python skills/specforge/scripts/check_integrity.py --root .
 
 # Check prerequisites & Agent Readiness doctor

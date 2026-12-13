@@ -29,7 +29,7 @@
 
 **SpecForge** stops AI coding agents from winging it on `main`. For every task you give it, SpecForge:
 
-1. **Plans first** — writes a spec for features, a root-cause note + failing test for bugs, or safety tests for refactors.
+1. **Refines & plans first** — reviews feature prompts against the codebase, covers edge/error/security cases, confirms alignment with you via the **Prompt Refiner**, and then runs Spec Kit (or writes a root-cause note + failing test for bugs, or safety tests for refactors).
 2. **Works on a clean branch** — builds on an isolated Git branch (or worktree) without touching your uncommitted files.
 3. **Verifies & reviews in parallel** — runs your tests, secret scans, and independent read-only reviewers (security, code, UX, UI, plus optional specialists).
 4. **Approves & ships** — merges cleanly or opens a PR only after an independent Approver signs off, with everything visible in a **zero-build live HTML dashboard**.
@@ -74,12 +74,16 @@ _(Prerequisites: Git, Python 3.9+, and [GitHub Spec Kit](https://github.com/gith
 
 Run `/specforge init` once in any repo to scaffold `factory/` and `.specify/memory/constitution.md`, confirm your project type, detect your stack/checks, and install missing prerequisites (Git, GitHub Spec Kit, plus **[Impeccable](https://github.com/pbakaus/impeccable)** + `.impeccable.md` + `/impeccable init` for frontend/UI projects). Subsequent runs also auto-bootstrap `factory/` without overwriting existing files.
 
-### 3. Open the Live Dashboard _(optional)_
+### 3. Live Dashboard _(auto-opens automatically)_
+
+SpecForge automatically starts the localhost dashboard server, opens it in your browser, and prints the clickable link (e.g. `http://127.0.0.1:8000/factory/dashboard.html`) on `/specforge init`, active job runs, and `/specforge status` (pass `--no-dashboard` or set `"dashboard": { "autoOpen": false }` in `factory/config.json` to disable).
+
+You can also manage it manually anytime:
 
 ```bash
-python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target .
-# Windows: python "$HOME\.agents\skills\specforge\scripts\serve_dashboard.py" --target .
-# Open http://127.0.0.1:8000/factory/dashboard.html
+python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target . --ensure
+# Windows: python "$HOME\.agents\skills\specforge\scripts\serve_dashboard.py" --target . --ensure
+# Stop background server: ... serve_dashboard.py --target . --stop
 ```
 
 ---
@@ -89,7 +93,7 @@ python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target .
 | What you're doing    | Command                                                 | What SpecForge runs                                                        |
 | -------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
 | **Initialize repo**  | `/specforge init`                                       | Confirm project type, scaffold `factory/`, detect & install Spec Kit (+ Impeccable for frontend/UI repos), generate `config.json` |
-| **New feature**      | `/specforge <feature>`                                  | Spec Kit plan → build → checks → parallel reviews → approve → merge/PR     |
+| **New feature**      | `/specforge <feature>`                                  | Prompt Refiner (review cases + confirm with user) → Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
 | **Bug fix**          | `/specforge fix <bug>`                                  | Reproduce → root-cause note (`rca.md`) → failing test first → fix → review |
 | **Refactor**         | `/specforge refactor <scope>`                           | Characterization tests first → behavior-preserving refactor → review       |
 | **Small tweak**      | `/specforge quick <task>`                               | Short brief → targeted tests → fast 1-round review → deliver               |
@@ -104,7 +108,8 @@ See [`docs/commands.md`](docs/commands.md) for all commands, backlog tags, recov
 
 ```mermaid
 flowchart LR
-    REQ(["You run /specforge"]) --> PLAN["Plan / Spec / RCA"]
+    REQ(["You run /specforge"]) --> REFINE["Refine & Confirm<br/>Prompt Refiner (Features)"]
+    REFINE -->|"User confirms"| PLAN["Spec Kit / RCA / Plan"]
     PLAN --> BUILD["Build on factory/job-id"]
     BUILD --> CHECK["Automated Checks<br/>Tests · Secrets · Risk"]
     CHECK --> REV["Parallel Reviews<br/>Security · Code · UX · UI"]
@@ -114,11 +119,14 @@ flowchart LR
     APP -->|"Risky / Max rounds"| HUMAN(["Pause for Human"])
 
     style REQ fill:#111827,stroke:#334155,color:#F8FAFC
+    style REFINE fill:#1E293B,stroke:#F59E0B,color:#F8FAFC
     style BUILD fill:#EA580C,stroke:#C2410C,color:#FFFFFF
     style CHECK fill:#0F172A,stroke:#38BDF8,color:#F8FAFC
     style SHIP fill:#059669,stroke:#047857,color:#FFFFFF
     style HUMAN fill:#DC2626,stroke:#B91C1C,color:#FFFFFF
 ```
+
+- **Pre-Spec-Kit prompt review & user confirmation:** Before Spec Kit starts on a feature, the **Prompt Refiner** (`prompt-refiner`) audits your request against the codebase, adds missing edge/error/security/compatibility cases to `refined-request.md`, and pauses for your confirmation (`approve-gate --gate refine`) before Spec Kit runs.
 
 - **No self-review:** Reviewers are read-only, receive role-scoped context packs (with optional blind-to-build-narrative & falsification-first policies), and cannot edit code or approve their own work.
 - **Impeccable UI/UX for frontend projects:** `/specforge init` auto-detects web/mobile/desktop UI signals, confirms your project type, and — only for frontend/UI projects — installs [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable), scaffolds `.impeccable.md`, runs `/impeccable init`, and wires `design`/`polish`, `critique`, and `audit` into `builder`, `reviewer-ui`, and `reviewer-ux` (skipped cleanly on backend/CLI/library repos).
@@ -133,7 +141,7 @@ This repository contains both the **installable SpecForge package** and a **work
 
 | Folder / File                                                            | What It Is                                                                                                                                                         |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`skills/specforge/`](skills/specforge/)                                 | **Core product.** The `/specforge` skill (`SKILL.md`), 12 role playbooks (`references/roles/`), 12 zero-dep Python scripts (`scripts/`), and templates (`assets/`). |
+| [`skills/specforge/`](skills/specforge/)                                 | **Core product.** The `/specforge` skill (`SKILL.md`), 13 role playbooks (`references/roles/`), 12 zero-dep Python scripts (`scripts/`), and templates (`assets/`). |
 | [`extension.yml`](extension.yml) & [`commands/`](commands/)              | **Spec Kit extension wrapper** so SpecForge also installs via `specify extension add`.                                                                             |
 | [`docs/`](docs/)                                                         | **Detailed documentation** for commands, configuration, and architecture.                                                                                          |
 | [`tests/`](tests/)                                                       | **Unit & integration tests** (`python -m unittest discover -s tests -v`).                                                                                          |
@@ -145,8 +153,8 @@ This repository contains both the **installable SpecForge package** and a **work
 ## Docs & Guides
 
 - **[Commands & Workflow Guide](docs/commands.md)** — full command list, backlog queueing, crash recovery, and on-disk job layout
-- **[Configuration (`factory/config.json`)](docs/configuration.md)** — customizing reviewers, checks, PR/CI loop, supply-chain/migration/contract gates, blast-radius rules, HITL gates, and cost budgets
-- **[Architecture & Under the Hood](docs/architecture.md)** — 12 roles & write boundaries, 12 Python CLI scripts, state machine, worktree isolation, and contributing/testing
+- **[Configuration (`factory/config.json`)](docs/configuration.md)** — customizing `promptRefiner`, reviewers, checks, PR/CI loop, supply-chain/migration/contract gates, blast-radius rules, HITL gates, and cost budgets
+- **[Architecture & Under the Hood](docs/architecture.md)** — 13 roles & write boundaries, 12 Python CLI scripts, state machine, worktree isolation, and contributing/testing
 - **[Agent Instructions](AGENTS.md)** — universal rules and sync checks for contributors and coding agents
 
 ---
