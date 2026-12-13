@@ -73,6 +73,10 @@ SUPERPOWERS_BOUNDARY_ADAPTER = (
     "`docs/superpowers/` plans during a job), write only to your assigned `factory/jobs/<job-id>/` output file, "
     "never mutate `factory/board.json`, and never bypass `WAIT FOR ALL` reviews, `approver`, or `board.py` merge/PR gates."
 )
+SUPERPOWERS_BOUNDARY_ADAPTER_COMPACT = (
+    "> **SpecForge Boundary**: Apply Superpowers inside this role only; keep specs in `specs/<job-id>/`, "
+    "never edit `factory/board.json`, and never bypass `WAIT FOR ALL`, `approver`, or `board.py` gates."
+)
 
 SUPERPOWERS_FALLBACK_DIRECTIVES: dict[str, str] = {
     "using-superpowers": (
@@ -141,8 +145,28 @@ def _strip_yaml_frontmatter(text: str) -> str:
     return cleaned.strip()
 
 
+def _enforce_section_budget(text: str, budget_chars: int, label: str = "superpowers.maxSkillChars") -> str:
+    if len(text) <= budget_chars:
+        return text
+    notice = f"\n\n... [truncated to {label}] ...\n"
+    keep = max(0, budget_chars - len(notice))
+    return text[:keep].rstrip() + notice
+
+
+def _trim_snippet(text: str, max_chars: int) -> str:
+    if max_chars <= 0:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    suffix = "\n... [skill excerpt capped]"
+    if max_chars <= len(suffix) + 12:
+        return text[: max(0, max_chars - 3)].rstrip() + "..."
+    keep = max_chars - len(suffix)
+    return text[:keep].rstrip() + suffix
+
+
 def _read_skill_excerpt(path: Path, max_chars: int) -> str:
-    if not path.is_file():
+    if not path.is_file() or max_chars <= 0:
         return ""
     try:
         if path.stat().st_size > MAX_FILE_READ_BYTES:
@@ -154,10 +178,7 @@ def _read_skill_excerpt(path: Path, max_chars: int) -> str:
     except (OSError, UnicodeDecodeError):
         return ""
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    if len(text) > max_chars:
-        keep = max(0, max_chars - 24)
-        return text[:keep].rstrip() + "\n... [skill excerpt capped]"
-    return text
+    return _trim_snippet(text, max_chars)
 
 
 def render_superpowers_protocol(
@@ -187,52 +208,94 @@ def render_superpowers_protocol(
         skill_files = resolve_superpowers_skill_files(target, config, home_dir=home_dir)
 
     display_paths = sp_info.get("skillPaths") or {}
+    adapter = SUPERPOWERS_BOUNDARY_ADAPTER if max_chars > 900 else SUPERPOWERS_BOUNDARY_ADAPTER_COMPACT
     header_lines = [
         "## Superpowers Thinking Protocol",
         "",
-        SUPERPOWERS_BOUNDARY_ADAPTER,
+        adapter,
         "",
         f"- **Mapped Skills (`{role}`)**: " + ", ".join(f"`{s}`" for s in skills),
         f"- **Injection Mode**: `{inject_mode}`",
     ]
+    header_text = "\n".join(header_lines)
     sources: dict[str, str] = {}
 
     if inject_mode == "reference":
-        header_lines.append("")
+        ref_lines: list[str] = [header_text, ""]
+        used = len(header_text) + 1
         for slug in skills:
-            sources[slug] = "reference"
             loc = display_paths.get(slug)
-            if loc:
-                header_lines.append(f"- `{slug}`: `{loc}`")
-            else:
-                header_lines.append(
-                    f"- `{slug}`: _(not installed locally — install via `npx skills add obra/superpowers`)_"
-                )
-        rendered = "\n".join(header_lines)
-        return (_enforce_budget(rendered, max_chars), sources)
+            line = (
+                f"- `{slug}`: `{loc}`"
+                if loc
+                else f"- `{slug}`: _(not installed locally — install via `npx skills add obra/superpowers`)_"
+            )
+            if used + len(line) + 1 <= max_chars:
+                ref_lines.append(line)
+                used += len(line) + 1
+                sources[slug] = "reference"
+        rendered = "\n".join(ref_lines)
+        return (_enforce_section_budget(rendered, max_chars, "superpowers.maxSkillChars"), sources)
 
-    header_text = "\n".join(header_lines)
-    remaining = max(200, max_chars - len(header_text) - 80)
-    per_skill_budget = max(140, remaining // len(skills))
-
-    body_blocks: list[str] = [header_text]
+    # Pre-check which skills have readable installed SKILL.md files and calculate exact heading overhead
+    skill_meta: list[tuple[str, Path | None, str, str]] = []
     for slug in skills:
         skill_path = skill_files.get(slug)
-        excerpt = _read_skill_excerpt(skill_path, per_skill_budget) if skill_path else ""
-        if excerpt:
-            sources[slug] = "installed"
+        readable = False
+        if skill_path and skill_path.is_file():
+            try:
+                readable = skill_path.stat().st_size <= MAX_FILE_READ_BYTES
+            except OSError:
+                readable = False
+        if readable and skill_path is not None:
             loc = display_paths.get(slug, str(skill_path))
-            body_blocks.append(f"### Skill: `{slug}` (`{loc}`)\n\n{excerpt}")
+            heading = f"### Skill: `{slug}` (`{loc}`)"
+            skill_meta.append((slug, skill_path, "installed", heading))
         else:
-            sources[slug] = "fallback"
-            fallback = SUPERPOWERS_FALLBACK_DIRECTIVES.get(
-                slug,
-                f"Apply the `{slug}` Superpowers discipline with concrete codebase evidence and strict verification.",
-            )
-            body_blocks.append(f"### Skill: `{slug}` (built-in directive)\n\n{fallback}")
+            heading = f"### Skill: `{slug}` (built-in directive)"
+            skill_meta.append((slug, None, "fallback", heading))
 
-    rendered = "\n\n".join(body_blocks)
-    return (_enforce_budget(rendered, max_chars), sources)
+    # Each full block adds "\n\n" + heading + "\n\n" + body
+    full_overhead = len(header_text) + sum(len(h) + 4 for _, _, _, h in skill_meta)
+    available_for_bodies = max_chars - full_overhead
+
+    if available_for_bodies >= len(skills) * 140:
+        per_skill_budget = available_for_bodies // len(skills)
+        body_blocks: list[str] = [header_text]
+        for slug, skill_path, kind, heading in skill_meta:
+            excerpt = _read_skill_excerpt(skill_path, per_skill_budget) if (kind == "installed" and skill_path) else ""
+            if excerpt:
+                sources[slug] = "installed"
+                body_blocks.append(f"{heading}\n\n{excerpt}")
+            else:
+                sources[slug] = "fallback"
+                fallback = SUPERPOWERS_FALLBACK_DIRECTIVES.get(
+                    slug,
+                    f"Apply the `{slug}` Superpowers discipline with concrete codebase evidence and strict verification.",
+                )
+                body_blocks.append(f"### Skill: `{slug}` (built-in directive)\n\n{_trim_snippet(fallback, per_skill_budget)}")
+        rendered = "\n\n".join(body_blocks)
+        return (_enforce_section_budget(rendered, max_chars, "superpowers.maxSkillChars"), sources)
+
+    # Tight-budget compact mode: fit all mapped skills cleanly without clipping mid-heading
+    compact_lines: list[str] = [header_text, ""]
+    remaining = max(0, max_chars - len(header_text) - 2)
+    per_line_budget = remaining // len(skills) if skills else 0
+    for slug, _, _, _ in skill_meta:
+        prefix = f"- `{slug}`: "
+        fallback = SUPERPOWERS_FALLBACK_DIRECTIVES.get(
+            slug,
+            f"Apply `{slug}` discipline with fresh evidence.",
+        )
+        body_room = per_line_budget - len(prefix) - 1
+        if body_room >= 20:
+            compact_lines.append(prefix + _trim_snippet(fallback, body_room))
+            sources[slug] = "fallback"
+        elif remaining >= len(f"- `{slug}`") + 1:
+            compact_lines.append(f"- `{slug}`")
+            sources[slug] = "reference"
+    rendered = "\n".join(compact_lines)
+    return (_enforce_section_budget(rendered, max_chars, "superpowers.maxSkillChars"), sources)
 
 
 def _write_atomic(path: Path, content: str) -> None:

@@ -372,6 +372,54 @@ class TestContextPacker(unittest.TestCase):
             self.assertIn("def compute_total", b_text)
             self.assertIn("## Superpowers Thinking Protocol", b_text)
 
+    def test_superpowers_protocol_preserves_all_five_builder_skills_at_default_and_tight_500_cap(self) -> None:
+        from context_pack import render_superpowers_protocol
+        from init_factory import load_factory_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            empty_home = base / "home"
+            repo.mkdir()
+            empty_home.mkdir()
+            builder_skills = [
+                "test-driven-development",
+                "executing-plans",
+                "subagent-driven-development",
+                "receiving-code-review",
+                "verification-before-completion",
+            ]
+            for slug in builder_skills:
+                p = repo / ".agents" / "skills" / slug / "SKILL.md"
+                p.parent.mkdir(parents=True)
+                p.write_text(
+                    f"---\nname: {slug}\n---\n# {slug}\n\n"
+                    f"MARKER_{slug.upper().replace('-', '_')}_IRON_LAW\n\n"
+                    + ("Detailed rule line for testing fair per-skill budgeting.\n" * 80),
+                    encoding="utf-8",
+                )
+
+            cfg = load_factory_config(repo)
+            # 1. Default maxSkillChars=4000 must preserve ALL 5 builder skills + their Iron Laws
+            section_4k, sources_4k = render_superpowers_protocol(
+                repo, cfg, "builder", max_chars=4000, home_dir=empty_home
+            )
+            self.assertLessEqual(len(section_4k), 4000)
+            self.assertNotIn("context.budgetChars", section_4k)
+            for slug in builder_skills:
+                self.assertIn(slug, section_4k)
+                self.assertIn(f"MARKER_{slug.upper().replace('-', '_')}_IRON_LAW", section_4k)
+                self.assertEqual(sources_4k.get(slug), "installed")
+
+            # 2. Tight valid minimum maxSkillChars=500 must NOT clip adapter before listing skills
+            section_500, sources_500 = render_superpowers_protocol(
+                repo, cfg, "approver", max_chars=500, home_dir=empty_home
+            )
+            self.assertLessEqual(len(section_500), 500)
+            self.assertNotIn("context.budgetChars", section_500)
+            self.assertIn("verification-before-completion", section_500)
+            self.assertIn("verification-before-completion", sources_500)
+
 
 if __name__ == "__main__":
     unittest.main()
