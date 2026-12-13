@@ -114,6 +114,69 @@ DEFAULT_IMPECCABLE: dict = {
     "onlyForFrontend": True,
 }
 
+DEFAULT_SUPERPOWERS: dict = {
+    "enabled": True,
+    "injectMode": "auto",
+    "maxSkillChars": 4000,
+    "requireInstalled": False,
+    "roleSkills": {},
+}
+
+ALLOWED_SUPERPOWERS_INJECT_MODES = {"auto", "inline", "reference", "off"}
+
+SUPERPOWERS_CORE_SKILLS: tuple[str, ...] = (
+    "using-superpowers",
+    "brainstorming",
+    "writing-plans",
+    "executing-plans",
+    "subagent-driven-development",
+    "dispatching-parallel-agents",
+    "systematic-debugging",
+    "test-driven-development",
+    "requesting-code-review",
+    "receiving-code-review",
+    "verification-before-completion",
+    "using-git-worktrees",
+    "finishing-a-development-branch",
+    "writing-skills",
+    "diagnosing-superpowers",
+)
+
+DEFAULT_SUPERPOWERS_ROLE_SKILLS: dict[str, list[str]] = {
+    "orchestrator": [
+        "using-superpowers",
+        "dispatching-parallel-agents",
+        "using-git-worktrees",
+        "finishing-a-development-branch",
+    ],
+    "prompt-refiner": ["brainstorming"],
+    "spec-coordinator": ["writing-plans"],
+    "bug-investigator": ["systematic-debugging"],
+    "builder": [
+        "test-driven-development",
+        "executing-plans",
+        "subagent-driven-development",
+        "receiving-code-review",
+        "verification-before-completion",
+    ],
+    "reviewer": [
+        "requesting-code-review",
+        "verification-before-completion",
+    ],
+    "approver": ["verification-before-completion"],
+}
+
+_NON_REVIEWER_CORE_ROLES = {
+    "orchestrator",
+    "prompt-refiner",
+    "spec-coordinator",
+    "bug-investigator",
+    "builder",
+    "approver",
+}
+_SAFE_SKILL_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_SAFE_ROLE_KEY_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
 DEFAULT_PR_LOOP: dict = {
     "enabled": True,
     "maxCiFixRounds": 2,
@@ -159,6 +222,7 @@ ALLOWED_DASHBOARD_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 IMPECCABLE_INSTALL_CMD = "npx skills add pbakaus/impeccable"
 IMPECCABLE_INIT_CMD = "/impeccable init"
+SUPERPOWERS_INSTALL_CMD = "npx skills add obra/superpowers"
 
 FACTORY_STATE_PREFIXES = (
     "factory/",
@@ -267,6 +331,42 @@ def resolve_model_for_role(config: dict, role: str) -> str | None:
     return None
 
 
+def resolve_superpowers_for_role(config: dict, role: str) -> list[str]:
+    """Resolve effective Superpowers skill slugs for any SpecForge role."""
+    sp_cfg = config.get("superpowers") if isinstance(config.get("superpowers"), dict) else DEFAULT_SUPERPOWERS
+    if not bool(sp_cfg.get("enabled", True)) or not role:
+        return []
+    norm = role.strip().lower()
+    if not norm:
+        return []
+
+    overrides = sp_cfg.get("roleSkills") if isinstance(sp_cfg.get("roleSkills"), dict) else {}
+    is_reviewer = norm.startswith("reviewer-") or norm not in _NON_REVIEWER_CORE_ROLES
+
+    # 1. Exact override key
+    if norm in overrides and isinstance(overrides[norm], list):
+        return list(overrides[norm])
+    # 2. Reviewer short / prefixed alias
+    if norm.startswith("reviewer-"):
+        short = norm[len("reviewer-") :]
+        if short in overrides and isinstance(overrides[short], list):
+            return list(overrides[short])
+    elif is_reviewer:
+        prefixed = f"reviewer-{norm}"
+        if prefixed in overrides and isinstance(overrides[prefixed], list):
+            return list(overrides[prefixed])
+    # 3. Generic reviewer override
+    if is_reviewer and "reviewer" in overrides and isinstance(overrides["reviewer"], list):
+        return list(overrides["reviewer"])
+
+    # 4. Canonical defaults
+    if norm in DEFAULT_SUPERPOWERS_ROLE_SKILLS:
+        return list(DEFAULT_SUPERPOWERS_ROLE_SKILLS[norm])
+    if is_reviewer:
+        return list(DEFAULT_SUPERPOWERS_ROLE_SKILLS["reviewer"])
+    return []
+
+
 def load_factory_config(target: Path) -> dict:
     """Load optional factory/config.json with safe defaults and explicit error reporting."""
     config_path = target / "factory" / "config.json"
@@ -300,6 +400,13 @@ def load_factory_config(target: Path) -> dict:
     }
     budgets: dict = dict(DEFAULT_BUDGETS)
     impeccable: dict = dict(DEFAULT_IMPECCABLE)
+    superpowers: dict = {
+        "enabled": DEFAULT_SUPERPOWERS["enabled"],
+        "injectMode": DEFAULT_SUPERPOWERS["injectMode"],
+        "maxSkillChars": DEFAULT_SUPERPOWERS["maxSkillChars"],
+        "requireInstalled": DEFAULT_SUPERPOWERS["requireInstalled"],
+        "roleSkills": {},
+    }
     holdouts: dict = dict(DEFAULT_HOLDOUTS)
     mutation: dict = dict(DEFAULT_MUTATION)
     context_cfg: dict = dict(DEFAULT_CONTEXT)
@@ -478,6 +585,35 @@ def load_factory_config(target: Path) -> dict:
                                 f"Invalid impeccable.contextFile {cf!r} in {config_path}: "
                                 "must be a repo-relative file path; falling back to '.impeccable.md'."
                             )
+                raw_sp = raw.get("superpowers")
+                if isinstance(raw_sp, dict):
+                    for bkey in ("enabled", "requireInstalled"):
+                        if isinstance(raw_sp.get(bkey), bool):
+                            superpowers[bkey] = raw_sp[bkey]
+                    imode = raw_sp.get("injectMode")
+                    if isinstance(imode, str) and imode.strip().lower() in ALLOWED_SUPERPOWERS_INJECT_MODES:
+                        superpowers["injectMode"] = imode.strip().lower()
+                    msc = raw_sp.get("maxSkillChars")
+                    if isinstance(msc, int) and not isinstance(msc, bool) and 500 <= msc <= 20000:
+                        superpowers["maxSkillChars"] = msc
+                    raw_rs = raw_sp.get("roleSkills")
+                    if isinstance(raw_rs, dict):
+                        clean_rs: dict[str, list[str]] = {}
+                        for r_key, r_vals in raw_rs.items():
+                            if not isinstance(r_key, str) or not isinstance(r_vals, list):
+                                continue
+                            rk = r_key.strip().lower()
+                            if not _SAFE_ROLE_KEY_RE.fullmatch(rk):
+                                continue
+                            clean_slugs: list[str] = []
+                            for slug in r_vals:
+                                if not isinstance(slug, str):
+                                    continue
+                                s = slug.strip().lower()
+                                if _SAFE_SKILL_SLUG_RE.fullmatch(s) and s not in clean_slugs:
+                                    clean_slugs.append(s)
+                            clean_rs[rk] = clean_slugs
+                        superpowers["roleSkills"] = clean_rs
                 raw_holdouts = raw.get("holdouts")
                 if isinstance(raw_holdouts, dict):
                     for bkey in ("enabled", "failOnMissing"):
@@ -627,6 +763,7 @@ def load_factory_config(target: Path) -> dict:
         "promptRefiner": prompt_refiner,
         "budgets": budgets,
         "impeccable": impeccable,
+        "superpowers": superpowers,
         "holdouts": holdouts,
         "mutation": mutation,
         "context": context_cfg,
@@ -1155,17 +1292,230 @@ def install_impeccable(target: Path) -> dict:
         }
 
 
+def _iter_superpowers_skill_roots(target: Path, home_dir: Path | None = None) -> list[tuple[Path, str]]:
+    """Return ordered (root_dir, display_prefix) candidate skill roots (repo-local before user-global)."""
+    roots: list[tuple[Path, str]] = []
+    seen: set[Path] = set()
+
+    def add_root(path: Path, label: str) -> None:
+        try:
+            resolved = path.resolve()
+            if resolved in seen or not resolved.is_dir():
+                return
+            seen.add(resolved)
+            roots.append((resolved, label))
+        except OSError:
+            return
+
+    for rel in (
+        ".agents/skills",
+        ".claude/skills",
+        ".cursor/skills",
+        ".gemini/skills",
+        "skills",
+    ):
+        add_root(target / rel, rel)
+
+    home: Path | None = home_dir
+    if home is None:
+        try:
+            home = Path.home()
+        except (OSError, RuntimeError):
+            home = None
+
+    if home is not None:
+        for rel in (
+            ".agents/skills",
+            ".claude/skills",
+            ".cursor/skills",
+            ".gemini/skills",
+            ".gemini/config/plugins/superpowers/skills",
+        ):
+            add_root(home / rel, f"~/{rel}")
+
+        # Bounded Claude Code plugin cache & marketplace scan (only paths containing 'superpowers')
+        for base_rel, patterns in (
+            (".claude/plugins/cache", ("*/*/skills", "*/*/*/skills")),
+            (".claude/plugins/marketplaces", ("*/skills", "*/*/skills")),
+        ):
+            base_dir = home / base_rel
+            try:
+                if not base_dir.is_dir():
+                    continue
+                for pat in patterns:
+                    for cand in sorted(base_dir.glob(pat)):
+                        rel_from_home = cand.relative_to(home).as_posix()
+                        if "superpowers" in rel_from_home.lower() and cand.is_dir():
+                            add_root(cand, f"~/{rel_from_home}")
+            except OSError:
+                continue
+
+    return roots
+
+
+def _candidate_superpowers_slugs(config_info: dict) -> list[str]:
+    slugs: list[str] = list(SUPERPOWERS_CORE_SKILLS)
+    sp_cfg = config_info.get("superpowers") if isinstance(config_info.get("superpowers"), dict) else {}
+    raw_rs = sp_cfg.get("roleSkills") if isinstance(sp_cfg.get("roleSkills"), dict) else {}
+    for vals in raw_rs.values():
+        if isinstance(vals, list):
+            for s in vals:
+                if isinstance(s, str) and _SAFE_SKILL_SLUG_RE.fullmatch(s) and s not in slugs:
+                    slugs.append(s)
+    return slugs
+
+
+def resolve_superpowers_skill_files(
+    target: Path,
+    config_info: dict,
+    home_dir: Path | None = None,
+) -> dict[str, Path]:
+    """Resolve installed Superpowers skill slugs to verified filesystem paths to SKILL.md."""
+    roots = _iter_superpowers_skill_roots(target, home_dir=home_dir)
+    slugs = _candidate_superpowers_slugs(config_info)
+    found: dict[str, Path] = {}
+    for slug in slugs:
+        for root_dir, _ in roots:
+            cand = root_dir / slug / "SKILL.md"
+            try:
+                resolved = cand.resolve()
+                if resolved.is_file() and resolved.is_relative_to(root_dir):
+                    found[slug] = resolved
+                    break
+            except (OSError, ValueError):
+                continue
+    return found
+
+
+def detect_superpowers_info(
+    target: Path,
+    config_info: dict,
+    home_dir: Path | None = None,
+) -> dict:
+    """Detect obra/superpowers skill installation across all major agent harnesses and plugins."""
+    sp_cfg = config_info.get("superpowers") if isinstance(config_info.get("superpowers"), dict) else DEFAULT_SUPERPOWERS
+    enabled = bool(sp_cfg.get("enabled", True))
+    inject_mode = str(sp_cfg.get("injectMode") or "auto").strip().lower()
+    if inject_mode not in ALLOWED_SUPERPOWERS_INJECT_MODES:
+        inject_mode = "auto"
+
+    roots = _iter_superpowers_skill_roots(target, home_dir=home_dir)
+    slugs = _candidate_superpowers_slugs(config_info)
+    skill_paths: dict[str, str] = {}
+    skill_locations: list[str] = []
+
+    for slug in slugs:
+        for root_dir, label in roots:
+            cand = root_dir / slug / "SKILL.md"
+            try:
+                resolved = cand.resolve()
+                if resolved.is_file() and resolved.is_relative_to(root_dir):
+                    skill_paths[slug] = f"{label}/{slug}/SKILL.md"
+                    if label not in skill_locations:
+                        skill_locations.append(label)
+                    break
+            except (OSError, ValueError):
+                continue
+
+    installed_skills = sorted(skill_paths.keys())
+    mapped_core: list[str] = []
+    for role_key in ("orchestrator", "prompt-refiner", "spec-coordinator", "bug-investigator", "builder", "reviewer", "approver"):
+        for s in resolve_superpowers_for_role(config_info, role_key):
+            if s not in mapped_core:
+                mapped_core.append(s)
+    missing_core = [s for s in mapped_core if s not in skill_paths]
+
+    effective_role_skills: dict[str, list[str]] = {}
+    for role_key in ("orchestrator", "prompt-refiner", "spec-coordinator", "bug-investigator", "builder", "reviewer", "approver"):
+        effective_role_skills[role_key] = resolve_superpowers_for_role(config_info, role_key)
+    for role_name in config_info.get("roles") or DEFAULT_ROLES:
+        effective_role_skills[f"reviewer-{role_name}"] = resolve_superpowers_for_role(config_info, f"reviewer-{role_name}")
+
+    return {
+        "enabled": enabled,
+        "injectMode": inject_mode,
+        "installed": bool(installed_skills),
+        "installedCount": len(installed_skills),
+        "installedSkills": installed_skills,
+        "missingCoreSkills": missing_core,
+        "skillPaths": skill_paths,
+        "skillLocations": skill_locations,
+        "installCommand": SUPERPOWERS_INSTALL_CMD,
+        "roleSkills": effective_role_skills,
+    }
+
+
+def install_superpowers(target: Path) -> dict:
+    """Install obra/superpowers via npx when explicitly requested."""
+    npx_bin = shutil.which("npx")
+    if not npx_bin:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": SUPERPOWERS_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": (
+                "npx not found on PATH. Install Node.js (https://nodejs.org/) "
+                f"and run `{SUPERPOWERS_INSTALL_CMD}`."
+            ),
+        }
+
+    try:
+        proc = subprocess.run(
+            [npx_bin, "--yes", "skills", "add", "obra/superpowers", "-y"],
+            cwd=str(target),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+            check=False,
+        )
+        ok = proc.returncode == 0
+        return {
+            "attempted": True,
+            "ok": ok,
+            "command": SUPERPOWERS_INSTALL_CMD,
+            "stdout": proc.stdout.strip(),
+            "stderr": proc.stderr.strip(),
+            "error": None if ok else (proc.stderr.strip() or f"Command exited with code {proc.returncode}"),
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": SUPERPOWERS_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": f"Command timed out after 120s while running `{SUPERPOWERS_INSTALL_CMD}`.",
+        }
+    except OSError as exc:
+        return {
+            "attempted": True,
+            "ok": False,
+            "command": SUPERPOWERS_INSTALL_CMD,
+            "stdout": "",
+            "stderr": "",
+            "error": str(exc),
+        }
+
+
 def run_doctor(
     target: Path,
     git_info: dict,
     speckit_info: dict,
     config_info: dict,
     impeccable_info: dict | None = None,
+    superpowers_info: dict | None = None,
 ) -> dict:
     """Assess repository agent-readiness and return actionable recommendations."""
     proj = detect_project_checks(target)
     if impeccable_info is None:
         impeccable_info = detect_impeccable_info(target, config_info)
+    if superpowers_info is None:
+        superpowers_info = detect_superpowers_info(target, config_info)
     detected_checks = proj["detectedChecks"]
     effective_checks = {**detected_checks, **config_info.get("checks", {})}
 
@@ -1194,6 +1544,7 @@ def run_doctor(
         "impeccableConfigured": bool(
             impeccable_info.get("installed") and impeccable_info.get("contextExists")
         ),
+        "superpowersConfigured": bool(superpowers_info.get("installed")),
     }
 
     weights = {
@@ -1232,6 +1583,10 @@ def run_doctor(
         recommendations.append(
             f"Install Impeccable UI/UX skill (`{IMPECCABLE_INSTALL_CMD}`) and run `{IMPECCABLE_INIT_CMD}` to tailor `{impeccable_info.get('contextFile', '.impeccable.md')}`."
         )
+    if superpowers_info.get("enabled", True) and not superpowers_info.get("installed"):
+        recommendations.append(
+            f"Install Superpowers thinking skills (`{SUPERPOWERS_INSTALL_CMD}`) so planning and every role/model uses live upstream Superpowers playbooks."
+        )
 
     return {
         "score": score,
@@ -1244,6 +1599,7 @@ def run_doctor(
         "lessonsExists": lessons_exists,
         "prCliAvailable": pr_cli,
         "impeccable": impeccable_info,
+        "superpowers": superpowers_info,
         "readiness": checks_status,
         "recommendations": recommendations,
     }
@@ -1265,10 +1621,13 @@ def detect_prerequisites(
     speckit_info: dict,
     config_info: dict,
     impeccable_info: dict | None = None,
+    superpowers_info: dict | None = None,
 ) -> dict:
     """Check runtime and repository prerequisites and return actionable fix hints."""
     if impeccable_info is None:
         impeccable_info = detect_impeccable_info(target, config_info)
+    if superpowers_info is None:
+        superpowers_info = detect_superpowers_info(target, config_info)
     checks: list[dict] = []
 
     # 1. Python runtime
@@ -1450,6 +1809,51 @@ def detect_prerequisites(
         }
     )
 
+    # 7. Superpowers thinking skills (obra/superpowers — universal across all repos)
+    sp_cfg = config_info.get("superpowers") or DEFAULT_SUPERPOWERS
+    sp_enabled = bool(sp_cfg.get("enabled", True))
+    sp_required = bool(sp_enabled and sp_cfg.get("requireInstalled", False))
+    sp_installed = bool(superpowers_info.get("installed"))
+    if not sp_enabled:
+        sp_status = "info"
+        sp_ok = True
+        sp_detail = "Disabled in factory/config.json (superpowers.enabled=false)"
+        sp_fix = None
+    elif sp_installed:
+        sp_status = "pass"
+        sp_ok = True
+        locs = ", ".join(superpowers_info.get("skillLocations") or [])
+        count = int(superpowers_info.get("installedCount") or 0)
+        missing_core = superpowers_info.get("missingCoreSkills") or []
+        missing_note = f"; missing mapped core skills: {', '.join(missing_core)}" if missing_core else ""
+        sp_detail = f"Installed ({count} skills in {locs}){missing_note}"
+        sp_fix = None
+    elif sp_required:
+        sp_status = "fail"
+        sp_ok = False
+        sp_detail = "Superpowers skills not installed (required because superpowers.requireInstalled=true)"
+        sp_fix = SUPERPOWERS_INSTALL_CMD
+    else:
+        sp_status = "warn"
+        sp_ok = False
+        sp_detail = (
+            "Superpowers skills not installed (recommended for planning and all roles; "
+            "built-in fallback directives remain active in context packs)"
+        )
+        sp_fix = SUPERPOWERS_INSTALL_CMD
+    checks.append(
+        {
+            "id": "superpowers",
+            "label": "Superpowers Skills (obra/superpowers)",
+            "required": sp_required,
+            "requiredFor": "all" if sp_required else "optional",
+            "ok": sp_ok,
+            "status": sp_status,
+            "detail": sp_detail,
+            "fix": sp_fix,
+        }
+    )
+
     missing_required = [c["id"] for c in checks if c["required"] and not c["ok"]]
     warnings = [c["id"] for c in checks if not c["required"] and c["status"] == "warn"]
     all_required_ok = len(missing_required) == 0
@@ -1547,6 +1951,11 @@ def main() -> int:
         action="store_true",
         help="Treat the repository as a frontend/UI project for Impeccable scaffolding and installation even if no frontend files exist yet.",
     )
+    parser.add_argument(
+        "--install-superpowers",
+        action="store_true",
+        help="Install obra/superpowers via `npx skills add obra/superpowers` during init (when superpowers.enabled is true).",
+    )
     args = parser.parse_args()
 
     target = Path(args.target).resolve()
@@ -1568,6 +1977,8 @@ def main() -> int:
     created: list[str] = []
     skipped: list[str] = []
     impeccable_install: dict | None = None
+    superpowers_install: dict | None = None
+    sp_cfg = config_info.get("superpowers") or DEFAULT_SUPERPOWERS
 
     if not args.check_only and not args.prereqs:
         factory_dir.mkdir(parents=True, exist_ok=True)
@@ -1606,6 +2017,20 @@ def main() -> int:
                     "stderr": "",
                     "error": None,
                 }
+        if args.install_superpowers:
+            if bool(sp_cfg.get("enabled", True)):
+                superpowers_install = install_superpowers(target)
+            else:
+                superpowers_install = {
+                    "attempted": False,
+                    "skipped": True,
+                    "ok": True,
+                    "reason": "Superpowers disabled in factory/config.json (superpowers.enabled=false).",
+                    "command": SUPERPOWERS_INSTALL_CMD,
+                    "stdout": "",
+                    "stderr": "",
+                    "error": None,
+                }
 
     extra_factory_paths = (
         (str(imp_cfg.get("contextFile") or ".impeccable.md"),)
@@ -1620,7 +2045,10 @@ def main() -> int:
         frontend_info=frontend_info,
         force_impeccable=args.force_impeccable,
     )
-    prereqs_info = detect_prerequisites(target, git_info, speckit_info, config_info, impeccable_info)
+    superpowers_info = detect_superpowers_info(target, config_info)
+    prereqs_info = detect_prerequisites(
+        target, git_info, speckit_info, config_info, impeccable_info, superpowers_info
+    )
 
     if args.prereqs:
         print(format_prerequisites_report(target, prereqs_info))
@@ -1642,6 +2070,8 @@ def main() -> int:
     overall_ok = True
     if impeccable_install is not None and not impeccable_install.get("ok"):
         overall_ok = False
+    if superpowers_install is not None and not superpowers_install.get("ok"):
+        overall_ok = False
 
     result = {
         "ok": overall_ok,
@@ -1660,16 +2090,23 @@ def main() -> int:
         "speckit": speckit_info,
         "frontend": frontend_info,
         "impeccable": impeccable_info,
+        "superpowers": superpowers_info,
         "prerequisites": prereqs_info,
     }
     if impeccable_install is not None:
         result["impeccableInstall"] = impeccable_install
+    if superpowers_install is not None:
+        result["superpowersInstall"] = superpowers_install
     if args.doctor:
-        result["doctor"] = run_doctor(target, git_info, speckit_info, config_info, impeccable_info)
+        result["doctor"] = run_doctor(
+            target, git_info, speckit_info, config_info, impeccable_info, superpowers_info
+        )
 
     print(json.dumps(result, indent=2))
     if not overall_ok and impeccable_install and impeccable_install.get("error"):
         print(f"Impeccable install failed: {impeccable_install['error']}", file=sys.stderr)
+    if not overall_ok and superpowers_install and superpowers_install.get("error"):
+        print(f"Superpowers install failed: {superpowers_install['error']}", file=sys.stderr)
     return 0 if overall_ok else 1
 
 

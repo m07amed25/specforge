@@ -557,6 +557,248 @@ class TestInitFactory(unittest.TestCase):
             self.assertTrue(data["impeccable"]["applicable"])
             self.assertTrue((root / ".impeccable.md").is_file())
 
+    def test_superpowers_config_parsing_sanitization_and_role_resolution(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("init_factory_sp_cfg", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "factory").mkdir(parents=True)
+            # Defaults when no config.json exists
+            default_cfg = mod.load_factory_config(root)
+            self.assertTrue(default_cfg["superpowers"]["enabled"])
+            self.assertEqual(default_cfg["superpowers"]["injectMode"], "auto")
+            self.assertEqual(default_cfg["superpowers"]["maxSkillChars"], 4000)
+            self.assertFalse(default_cfg["superpowers"]["requireInstalled"])
+            self.assertEqual(mod.resolve_superpowers_for_role(default_cfg, "prompt-refiner"), ["brainstorming"])
+            self.assertEqual(mod.resolve_superpowers_for_role(default_cfg, "spec-coordinator"), ["writing-plans"])
+            self.assertEqual(mod.resolve_superpowers_for_role(default_cfg, "bug-investigator"), ["systematic-debugging"])
+            self.assertIn("test-driven-development", mod.resolve_superpowers_for_role(default_cfg, "builder"))
+            self.assertEqual(
+                mod.resolve_superpowers_for_role(default_cfg, "reviewer-security"),
+                ["requesting-code-review", "verification-before-completion"],
+            )
+            self.assertEqual(
+                mod.resolve_superpowers_for_role(default_cfg, "security"),
+                ["requesting-code-review", "verification-before-completion"],
+            )
+            self.assertEqual(
+                mod.resolve_superpowers_for_role(default_cfg, "approver"),
+                ["verification-before-completion"],
+            )
+
+            # Custom overrides + invalid/traversal values sanitized safely
+            (root / "factory" / "config.json").write_text(
+                json.dumps(
+                    {
+                        "superpowers": {
+                            "enabled": True,
+                            "injectMode": "invalid-mode",
+                            "maxSkillChars": 999999,
+                            "requireInstalled": True,
+                            "roleSkills": {
+                                "builder": [],
+                                "security": ["requesting-code-review", "../../etc/passwd", "BAD SLUG!"],
+                                "reviewer": ["verification-before-completion"],
+                                "../escape": ["brainstorming"],
+                                "approver": "not-a-list",
+                            },
+                        }
+                    }
+                ),
+                encoding="utf-8",
+            )
+            cfg = mod.load_factory_config(root)
+            self.assertEqual(cfg["superpowers"]["injectMode"], "auto")
+            self.assertEqual(cfg["superpowers"]["maxSkillChars"], 4000)
+            self.assertTrue(cfg["superpowers"]["requireInstalled"])
+            self.assertEqual(mod.resolve_superpowers_for_role(cfg, "builder"), [])
+            self.assertEqual(mod.resolve_superpowers_for_role(cfg, "security"), ["requesting-code-review"])
+            self.assertEqual(mod.resolve_superpowers_for_role(cfg, "reviewer-security"), ["requesting-code-review"])
+            self.assertEqual(mod.resolve_superpowers_for_role(cfg, "code"), ["verification-before-completion"])
+            self.assertNotIn("../escape", cfg["superpowers"]["roleSkills"])
+
+            # Master disable suppresses all roles
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            disabled_cfg = mod.load_factory_config(root)
+            self.assertEqual(mod.resolve_superpowers_for_role(disabled_cfg, "prompt-refiner"), [])
+            self.assertEqual(mod.resolve_superpowers_for_role(disabled_cfg, "builder"), [])
+
+    def test_detect_superpowers_across_repo_and_global_plugin_paths(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("init_factory_sp_det", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            home = base / "home"
+            root.mkdir()
+            home.mkdir()
+
+            # Repo-local skill overrides global plugin skill of same slug
+            repo_bs = root / ".agents" / "skills" / "brainstorming" / "SKILL.md"
+            repo_bs.parent.mkdir(parents=True)
+            repo_bs.write_text("---\nname: brainstorming\n---\n# Repo Brainstorming\n", encoding="utf-8")
+
+            global_bs = home / ".gemini" / "config" / "plugins" / "superpowers" / "skills" / "brainstorming" / "SKILL.md"
+            global_bs.parent.mkdir(parents=True)
+            global_bs.write_text("---\nname: brainstorming\n---\n# Global Brainstorming\n", encoding="utf-8")
+
+            global_tdd = home / ".gemini" / "config" / "plugins" / "superpowers" / "skills" / "test-driven-development" / "SKILL.md"
+            global_tdd.parent.mkdir(parents=True)
+            global_tdd.write_text("# TDD\n", encoding="utf-8")
+
+            claude_wp = (
+                home / ".claude" / "plugins" / "cache" / "obra" / "superpowers" / "1.0.0" / "skills" / "writing-plans" / "SKILL.md"
+            )
+            claude_wp.parent.mkdir(parents=True)
+            claude_wp.write_text("# Writing Plans\n", encoding="utf-8")
+
+            cfg = mod.load_factory_config(root)
+            info = mod.detect_superpowers_info(root, cfg, home_dir=home)
+            self.assertTrue(info["installed"])
+            self.assertEqual(info["installedCount"], 3)
+            self.assertEqual(info["installedSkills"], ["brainstorming", "test-driven-development", "writing-plans"])
+            self.assertIn("systematic-debugging", info["missingCoreSkills"])
+            self.assertEqual(info["skillPaths"]["brainstorming"], ".agents/skills/brainstorming/SKILL.md")
+            self.assertTrue(info["skillPaths"]["test-driven-development"].startswith("~/"))
+            self.assertTrue(info["skillPaths"]["writing-plans"].startswith("~/"))
+
+            resolved = mod.resolve_superpowers_skill_files(root, cfg, home_dir=home)
+            self.assertEqual(resolved["brainstorming"], repo_bs.resolve())
+            self.assertEqual(resolved["test-driven-development"], global_tdd.resolve())
+            self.assertEqual(resolved["writing-plans"], claude_wp.resolve())
+
+    def test_superpowers_prereqs_doctor_and_disabled_mode(self) -> None:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("init_factory_sp_pr", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            root = base / "repo"
+            empty_home = base / "empty_home"
+            root.mkdir()
+            empty_home.mkdir()
+            init_git_repo(root, branch="main")
+
+            # 1. Uninstalled + default requireInstalled=False -> warn (not required)
+            cfg = mod.load_factory_config(root)
+            git_info = mod.detect_git_info(root)
+            sk_info = mod.detect_speckit_info(root)
+            imp_info = mod.detect_impeccable_info(root, cfg, home_dir=empty_home)
+            sp_info = mod.detect_superpowers_info(root, cfg, home_dir=empty_home)
+            prereqs = mod.detect_prerequisites(root, git_info, sk_info, cfg, imp_info, sp_info)
+            sp_check = next(c for c in prereqs["checks"] if c["id"] == "superpowers")
+            self.assertEqual(sp_check["status"], "warn")
+            self.assertFalse(sp_check["required"])
+            self.assertEqual(sp_check["fix"], mod.SUPERPOWERS_INSTALL_CMD)
+            self.assertTrue(prereqs["ok"])
+
+            doctor = mod.run_doctor(root, git_info, sk_info, cfg, imp_info, sp_info)
+            self.assertEqual(doctor["maxScore"], 100)
+            self.assertFalse(doctor["readiness"]["superpowersConfigured"])
+            self.assertTrue(any("superpowers" in r.lower() for r in doctor["recommendations"]))
+
+            # 2. Uninstalled + requireInstalled=True -> fail (required)
+            (root / "factory").mkdir(parents=True, exist_ok=True)
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": True, "requireInstalled": True}}),
+                encoding="utf-8",
+            )
+            cfg_req = mod.load_factory_config(root)
+            sp_req = mod.detect_superpowers_info(root, cfg_req, home_dir=empty_home)
+            prereqs_req = mod.detect_prerequisites(root, git_info, sk_info, cfg_req, imp_info, sp_req)
+            sp_check_req = next(c for c in prereqs_req["checks"] if c["id"] == "superpowers")
+            self.assertEqual(sp_check_req["status"], "fail")
+            self.assertTrue(sp_check_req["required"])
+            self.assertFalse(prereqs_req["ok"])
+
+            # 3. Disabled -> info (ok=True)
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            cfg_off = mod.load_factory_config(root)
+            sp_off = mod.detect_superpowers_info(root, cfg_off, home_dir=empty_home)
+            prereqs_off = mod.detect_prerequisites(root, git_info, sk_info, cfg_off, imp_info, sp_off)
+            sp_check_off = next(c for c in prereqs_off["checks"] if c["id"] == "superpowers")
+            self.assertEqual(sp_check_off["status"], "info")
+            self.assertTrue(sp_check_off["ok"])
+
+            # 4. Installed -> pass (ok=True)
+            skill_md = root / ".agents" / "skills" / "brainstorming" / "SKILL.md"
+            skill_md.parent.mkdir(parents=True)
+            skill_md.write_text("# Brainstorming\n", encoding="utf-8")
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": True, "requireInstalled": True}}),
+                encoding="utf-8",
+            )
+            cfg_on = mod.load_factory_config(root)
+            sp_on = mod.detect_superpowers_info(root, cfg_on, home_dir=empty_home)
+            prereqs_on = mod.detect_prerequisites(root, git_info, sk_info, cfg_on, imp_info, sp_on)
+            sp_check_on = next(c for c in prereqs_on["checks"] if c["id"] == "superpowers")
+            self.assertEqual(sp_check_on["status"], "pass")
+            self.assertTrue(sp_check_on["ok"])
+            self.assertTrue(prereqs_on["ok"])
+
+    def test_install_superpowers_flag_mocked_and_disabled_skip(self) -> None:
+        import importlib.util
+        from unittest import mock
+
+        spec = importlib.util.spec_from_file_location("init_factory_sp_inst", INIT_SCRIPT)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root, branch="main")
+            (root / "factory").mkdir(parents=True, exist_ok=True)
+            (root / "factory" / "config.json").write_text(
+                json.dumps({"superpowers": {"enabled": False}}),
+                encoding="utf-8",
+            )
+            proc = run_cmd([sys.executable, str(INIT_SCRIPT), "--target", str(root), "--install-superpowers"], root)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            data = json.loads(proc.stdout)
+            self.assertTrue(data["superpowersInstall"]["skipped"])
+            self.assertTrue(data["superpowersInstall"]["ok"])
+
+            with mock.patch.object(mod.shutil, "which", return_value=None):
+                res_missing = mod.install_superpowers(root)
+                self.assertFalse(res_missing["ok"])
+                self.assertIn("npx not found", res_missing["error"])
+
+            fake_proc = subprocess.CompletedProcess(
+                args=["npx", "--yes", "skills", "add", "obra/superpowers", "-y"],
+                returncode=0,
+                stdout="installed superpowers",
+                stderr="",
+            )
+            with mock.patch.object(mod.shutil, "which", return_value="npx"), mock.patch.object(
+                mod.subprocess, "run", return_value=fake_proc
+            ) as mock_run:
+                res_ok = mod.install_superpowers(root)
+                self.assertTrue(res_ok["ok"])
+                self.assertTrue(res_ok["attempted"])
+                called_cmd = mock_run.call_args[0][0]
+                self.assertEqual(called_cmd, ["npx", "--yes", "skills", "add", "obra/superpowers", "-y"])
+
 
 if __name__ == "__main__":
     unittest.main()
