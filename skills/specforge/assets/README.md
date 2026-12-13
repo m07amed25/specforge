@@ -32,7 +32,7 @@ Invoke `/specforge` (or `/speckit-specforge-run` / `/speckit.specforge.run`):
 
 | Command | What It Does |
 |---|---|
-| `/specforge init` | Confirm project type, scaffold `factory/` + constitution, detect & install Git/Spec Kit (+ Impeccable & `.impeccable.md` for frontend/UI projects only), and configure `config.json` |
+| `/specforge init` | Confirm project type, scaffold `factory/` + constitution, detect & install Git/Spec Kit + Superpowers (`obra/superpowers`, + Impeccable & `.impeccable.md` for frontend/UI projects only), and configure `config.json` |
 | `/specforge <feature>` | Prompt Refiner (review cases + confirm with user) → Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
 | `/specforge fix <bug>` | Reproduce → `rca.md` → failing regression test first → minimal fix → review |
 | `/specforge refactor <scope>` | Characterization tests first → behavior-preserving refactor → review |
@@ -69,7 +69,7 @@ python3 skills/specforge/scripts/serve_dashboard.py --target . --ensure
 | `factory/board.json` | Durable job state — mutated **only** by the orchestrator via `scripts/board.py` |
 | `factory/backlog.md` | Markdown task queue supporting `[bugfix]`/`[refactor]`/`[quick]` & `[depends: <id>]` |
 | `factory/lessons.md` | Engineering lessons captured from rework so future jobs avoid repeat mistakes |
-| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `prLoop`, `supplyChain`, `migrations`, `contracts`, `gates`, `promptRefiner`, `budgets`, `impeccable`, and `dashboard` |
+| `factory/config.json` | *(Optional)* Customize `roles`, `profiles`, `checks`, `protectedPaths`, `deliveryMode`, `blastRadius`, `prLoop`, `supplyChain`, `migrations`, `contracts`, `gates`, `promptRefiner`, `budgets`, `superpowers`, `impeccable`, and `dashboard` |
 | `.impeccable.md` | *(Frontend/UI projects only)* Project design context scaffolded & initialized via `/impeccable init` during `/specforge init` for `builder`, `reviewer-ui`, and `reviewer-ux` with `pbakaus/impeccable` |
 | `factory/dashboard.html` | Self-contained HTML/CSS/JS live dashboard (zero build steps, zero external CDNs) |
 | `factory/jobs/<job-id>/` | Per-job audit trail: `request.md`, `refined-request.md`, `rca.md`, `build.md`, `checks.json`/`checks.md`, `ci-triage.md`, `round-<N>/review-*.md`, `decision.md` |

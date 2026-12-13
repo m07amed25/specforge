@@ -150,6 +150,13 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
     "contextFile": ".impeccable.md",
     "requireForUi": false
   },
+  "superpowers": {
+    "enabled": true,
+    "injectMode": "auto",
+    "maxSkillChars": 4000,
+    "requireInstalled": false,
+    "roleSkills": {}
+  },
   "dashboard": {
     "autoOpen": true,
     "host": "127.0.0.1",
@@ -157,6 +164,12 @@ Repositories may optionally create `factory/config.json` to customize reviewer r
   }
 }
 ```
+
+- **`superpowers`**: Configures universal [`obra/superpowers`](https://github.com/obra/superpowers) thinking-skill injection across all roles (`orchestrator`, `prompt-refiner`, `spec-coordinator`, `bug-investigator`, `builder`, all `reviewer-*` roles, and `approver`).
+  - `injectMode`: `"auto"` (trimmed live `SKILL.md` excerpts when installed + compact built-in fallback directives when offline/uninstalled), `"inline"`, `"reference"` (skill names & paths only), or `"off"`.
+  - `maxSkillChars`: Character cap (`500..20000`, default `4000`) for `## Superpowers Thinking Protocol` inside each context pack (also capped at `context.budgetChars / 2`).
+  - `requireInstalled`: When `true`, `init_factory.py --prereqs` fails if `obra/superpowers` is not detected.
+  - `roleSkills`: Optional per-role skill slug override map (e.g. `{"builder": ["test-driven-development", "verification-before-completion"]}`, or `[]` to disable for one role). Resolved `roleSkills` are emitted by `board.py create-job` and `board.py start-round`.
 
 - `roles`: Default reviewer role keys (`review-<role>.md`). Built-in playbooks exist for `security`, `ux`, `ui`, `code`, `qa`, `perf`, `data`, and `devops`.
 - `maxRounds`: Default maximum review rounds before `needs-human`. Defaults to `2`.

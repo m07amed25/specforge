@@ -19,4 +19,4 @@ python skills/specforge/scripts/init_factory.py --target . --check-only --doctor
 ## Additional Engines
 
 - `skills/specforge/scripts/mutate.py` runs diff-scoped mutation testing.
-- `skills/specforge/scripts/context_pack.py` generates role-scoped review context packs.
+- `skills/specforge/scripts/context_pack.py` generates role-scoped context packs (including `obra/superpowers` Thinking Protocol injection for all roles via `--roles` / `--all-roles`).

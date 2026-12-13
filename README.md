@@ -72,7 +72,7 @@ _(Prerequisites: Git, Python 3.9+, and [GitHub Spec Kit](https://github.com/gith
 /specforge quick Bump webhook timeout from 5s to 15s
 ```
 
-Run `/specforge init` once in any repo to scaffold `factory/` and `.specify/memory/constitution.md`, confirm your project type, detect your stack/checks, and install missing prerequisites (Git, GitHub Spec Kit, plus **[Impeccable](https://github.com/pbakaus/impeccable)** + `.impeccable.md` + `/impeccable init` for frontend/UI projects). Subsequent runs also auto-bootstrap `factory/` without overwriting existing files.
+Run `/specforge init` once in any repo to scaffold `factory/` and `.specify/memory/constitution.md`, confirm your project type, detect your stack/checks, and install missing prerequisites (Git, GitHub Spec Kit, **[Superpowers](https://github.com/obra/superpowers)** thinking skills for every repo/role, plus **[Impeccable](https://github.com/pbakaus/impeccable)** + `.impeccable.md` + `/impeccable init` for frontend/UI projects). Subsequent runs also auto-bootstrap `factory/` without overwriting existing files.
 
 ### 3. Live Dashboard _(auto-opens automatically)_
 
@@ -92,7 +92,7 @@ python3 ~/.agents/skills/specforge/scripts/serve_dashboard.py --target . --ensur
 
 | What you're doing    | Command                                                 | What SpecForge runs                                                        |
 | -------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------- |
-| **Initialize repo**  | `/specforge init`                                       | Confirm project type, scaffold `factory/`, detect & install Spec Kit (+ Impeccable for frontend/UI repos), generate `config.json` |
+| **Initialize repo**  | `/specforge init`                                       | Confirm project type, scaffold `factory/`, detect & install Spec Kit + Superpowers (+ Impeccable for frontend/UI repos), generate `config.json` |
 | **New feature**      | `/specforge <feature>`                                  | Prompt Refiner (review cases + confirm with user) → Spec Kit plan → build → checks → parallel reviews → approve → merge/PR |
 | **Bug fix**          | `/specforge fix <bug>`                                  | Reproduce → root-cause note (`rca.md`) → failing test first → fix → review |
 | **Refactor**         | `/specforge refactor <scope>`                           | Characterization tests first → behavior-preserving refactor → review       |
@@ -129,6 +129,7 @@ flowchart LR
 - **Pre-Spec-Kit prompt review & user confirmation:** Before Spec Kit starts on a feature, the **Prompt Refiner** (`prompt-refiner`) audits your request against the codebase, adds missing edge/error/security/compatibility cases to `refined-request.md`, and pauses for your confirmation (`approve-gate --gate refine`) before Spec Kit runs.
 
 - **No self-review:** Reviewers are read-only, receive role-scoped context packs (with optional blind-to-build-narrative & falsification-first policies), and cannot edit code or approve their own work.
+- **Universal Superpowers thinking injection (`obra/superpowers`):** Every planning stage, role playbook, and runtime context pack (`context_pack.py --all-roles` / `--roles <role>`) injects role-mapped [`obra/superpowers`](https://github.com/obra/superpowers) thinking protocols (`brainstorming`, `writing-plans`, `systematic-debugging`, `test-driven-development`, `executing-plans`, `receiving-code-review`, `requesting-code-review`, `verification-before-completion`) with automatic offline fallback directives and a SpecForge Boundary Adapter — configurable via `factory/config.json` `superpowers`.
 - **Impeccable UI/UX for frontend projects:** `/specforge init` auto-detects web/mobile/desktop UI signals, confirms your project type, and — only for frontend/UI projects — installs [`pbakaus/impeccable`](https://github.com/pbakaus/impeccable), scaffolds `.impeccable.md`, runs `/impeccable init`, and wires `design`/`polish`, `critique`, and `audit` into `builder`, `reviewer-ui`, and `reviewer-ux` (skipped cleanly on backend/CLI/library repos).
 - **Bounded rework & PR/CI loop:** Rework loops are capped (default 2 rounds) and escalate cleanly to `needs-human`. For PR delivery, `/specforge pr-sync <id>` triages failing CI logs (fenced as untrusted data), safely merge-syncs behind branches without force-pushing, and auto-completes merged PRs.
 - **No silent "tests pass" claims:** Python scripts enforce test runs, secret scanning, protected paths, blast-radius risk scoring, diff-scoped mutation testing, supply-chain lockfile/CVE checks, database migration DDL safety, API/schema contract compatibility (OpenAPI/GraphQL/Protobuf), and review freshness before merge.
